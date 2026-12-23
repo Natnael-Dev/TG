@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
@@ -67,9 +68,11 @@ class SharedMedia extends StatelessWidget {
   Widget build(BuildContext context) {
     final all = chat.messages.reversed;
     final items = switch (tab) {
-      'Media' => all.where((m) => m.type == MessageType.photo).toList(),
+      'Media' => all
+          .where((m) => m.type == MessageType.photo || (m.type == MessageType.video && m.media != null))
+          .toList(),
       'Files' => all.where((m) => m.type == MessageType.file).toList(),
-      'Voice' => all.where((m) => m.type == MessageType.voice).toList(),
+      'Voice' => all.where((m) => m.type == MessageType.voice || m.type == MessageType.audio).toList(),
       _ => all.where((m) => _link.hasMatch(m.text)).toList(),
     };
     if (items.isEmpty) {
@@ -86,8 +89,14 @@ class SharedMedia extends StatelessWidget {
         children: [
           for (final m in items)
             GestureDetector(
-              onTap: () => push(context, _PhotoViewer(message: m)),
-              child: _Art(m.seed),
+              onTap: () => m.type == MessageType.video
+                  ? explain(context, 'Video', 'Open the chat to play this video.')
+                  : push(context, _PhotoViewer(message: m)),
+              child: m.type == MessageType.video
+                  ? const ColoredBox(
+                      color: Colors.black,
+                      child: Icon(Icons.play_circle_outline, color: Colors.white, size: 40))
+                  : _Picture(m),
             ),
         ],
       );
@@ -101,7 +110,7 @@ class SharedMedia extends StatelessWidget {
   Widget _row(BuildContext context, Message m, DateTime now) {
     final url = _link.firstMatch(m.text)?.group(0) ?? '';
     final (icon, title, subtitle) = switch (tab) {
-      'Files' => (Icons.insert_drive_file, m.text, listTime(m.time, now)),
+      'Files' => (Icons.insert_drive_file, m.fileName ?? m.text, listTime(m.time, now)),
       'Voice' => (Icons.play_arrow, m.senderName ?? (m.outgoing ? 'You' : chat.title), '${durationLabel(m.duration)} · ${listTime(m.time, now)}'),
       _ => (Icons.link, url, m.text),
     };
@@ -112,10 +121,14 @@ class SharedMedia extends StatelessWidget {
       onTap: () {
         if (tab == 'Links') {
           Clipboard.setData(ClipboardData(text: url));
-          toast(context, 'Link copied (opening links is not supported)');
+          toast(context, 'Link copied');
         } else {
-          explain(context, tab == 'Files' ? 'File' : 'Voice message',
-              'This is a demo placeholder: there is no ${tab == 'Files' ? 'file to open' : 'audio to play'}.');
+          explain(
+              context,
+              title,
+              Media.resolve(m.media) == null
+                  ? 'This message has no ${tab == 'Files' ? 'file' : 'recording'} attached.'
+                  : 'Open the chat to ${tab == 'Files' ? 'view this file' : 'play this recording'}.');
         }
       },
     );
@@ -133,7 +146,7 @@ class _PhotoViewer extends StatelessWidget {
         body: Column(children: [
           Expanded(
             child: Center(
-              child: InteractiveViewer(child: AspectRatio(aspectRatio: 1, child: _Art(message.seed))),
+              child: InteractiveViewer(child: AspectRatio(aspectRatio: 1, child: _Picture(message, fit: BoxFit.contain))),
             ),
           ),
           if (message.text.isNotEmpty)
@@ -145,6 +158,21 @@ class _PhotoViewer extends StatelessWidget {
             ),
         ]),
       );
+}
+
+/// The attached image, or generated artwork for sample messages.
+class _Picture extends StatelessWidget {
+  const _Picture(this.message, {this.fit = BoxFit.cover});
+  final Message message;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) {
+    final file = Media.resolve(message.media);
+    return file == null
+        ? _Art(message.seed)
+        : Image.file(file, fit: fit, errorBuilder: (_, _, _) => _Art(message.seed));
+  }
 }
 
 /// Locally generated landscape standing in for a photo.

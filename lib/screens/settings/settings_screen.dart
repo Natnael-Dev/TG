@@ -11,6 +11,7 @@ import 'chat_folders_screen.dart';
 import 'chat_settings_screen.dart';
 import 'general_screens.dart';
 import 'privacy_screen.dart';
+import 'simulator_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -65,6 +66,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _Entry(Icons.chat_bubble, const Color(0xFFE8943A), 'Chat Settings', 'Text size, theme', () => go(const ChatSettingsScreen())),
         _Entry(Icons.battery_saver, const Color(0xFFD9A32B), 'Power Saving', 'Animations and effects', () => go(const PowerSavingScreen())),
         _Entry(Icons.language, const Color(0xFF9B6BDF), 'Language', 'English', () => go(const LanguageScreen())),
+      ],
+      [
+        _Entry(Icons.theater_comedy, const Color(0xFF6C61DF), 'Simulator', 'Backup, sample data, how-to', () => go(const SimulatorScreen())),
       ],
       [
         _Entry(Icons.help, const Color(0xFF45A9D6), 'Help', 'FAQ, privacy, about', () => go(const HelpScreen())),

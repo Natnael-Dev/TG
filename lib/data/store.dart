@@ -96,7 +96,9 @@ class AppStore extends ChangeNotifier {
       toggles.addAll(Map<String, bool>.from(j['toggles']));
       // Delivery timers do not survive a restart.
       for (final m in chats.expand((c) => c.messages)) {
-        if (m.status == MessageStatus.sending) m.status = MessageStatus.sent;
+        if (m.status == MessageStatus.sending && !m.manualStatus) {
+          m.status = MessageStatus.sent;
+        }
       }
     } catch (e) {
       // Corrupt or outdated state: start over instead of failing to launch.
@@ -184,7 +186,8 @@ class AppStore extends ChangeNotifier {
         fileName: fileName,
         fileSize: fileSize,
         options: options,
-        votes: options == null ? null : List.filled(options.length, 0));
+        votes: options == null ? null : List.filled(options.length, 0),
+        manualStatus: status != null);
     _insert(c, m);
     if (out) {
       c.draft = '';
@@ -228,7 +231,7 @@ class AppStore extends ChangeNotifier {
     bool gone() => !chats.contains(c) || !c.messages.contains(m);
     void status(MessageStatus s) {
       // A status picked by hand in the meantime wins.
-      if (gone() || m.status == MessageStatus.read || m.status == MessageStatus.failed) return;
+      if (gone() || m.manualStatus || m.status == MessageStatus.read) return;
       m.status = s;
       _changed();
     }
@@ -264,7 +267,9 @@ class AppStore extends ChangeNotifier {
     final c = chat(chatId)!;
     final m = c.messages.firstWhere((m) => m.id == messageId);
     final before = m.time;
+    final status = m.status;
     change(m);
+    if (m.status != status) m.manualStatus = true;
     if (m.senderId != null) {
       m.outgoing = false;
       m.senderName = contact(m.senderId)?.name ?? m.senderName;
@@ -420,7 +425,9 @@ class AppStore extends ChangeNotifier {
   void saveContact(Contact person) {
     if (!contacts.contains(person) && person.id != me.id) contacts.add(person);
     for (final c in chats) {
-      if (c.contactId == person.id) c.title = person.name;
+      if (c.contactId == person.id) {
+        c.title = c.title.endsWith(' (copy)') ? '${person.name} (copy)' : person.name;
+      }
       for (final m in c.messages) {
         if (m.senderId == person.id) m.senderName = person.name;
       }

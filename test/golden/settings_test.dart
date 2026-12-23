@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tg/screens/auth/auth_flow.dart';
 import 'package:tg/screens/auth/countries.dart';
 import 'package:tg/screens/profile/chat_info_screen.dart';
+import 'package:tg/screens/profile/edit_chat_screen.dart';
 import 'package:tg/screens/profile/my_profile_screen.dart';
 import 'package:tg/screens/settings/chat_folders_screen.dart';
 import 'package:tg/screens/settings/chat_settings_screen.dart';
@@ -10,6 +11,7 @@ import 'package:tg/screens/settings/general_screens.dart';
 import 'package:tg/screens/settings/passcode.dart';
 import 'package:tg/screens/settings/privacy_screen.dart';
 import 'package:tg/screens/settings/settings_screen.dart';
+import 'package:tg/screens/settings/simulator_screen.dart';
 
 import 'support.dart';
 
@@ -44,6 +46,10 @@ void main() {
     'info_channel': () => const ChatInfoScreen(chatId: 'ch1'),
     'info_bot': () => const ChatInfoScreen(chatId: 'b1'),
     'info_saved': () => const ChatInfoScreen(chatId: 'saved'),
+    'settings_simulator': () => const SimulatorScreen(),
+    'profile_contact_edit': () => const EditProfileScreen(contactId: 'c2'),
+    'chat_edit_private': () => const EditChatScreen(chatId: 'h1'),
+    'chat_edit_group': () => const EditChatScreen(chatId: 'g1'),
   };
 
   for (final b in Brightness.values) {
@@ -90,7 +96,7 @@ void main() {
     await pumpScreen(tester, const SettingsScreen());
     for (final row in [
       'Devices', 'Chat Folders', 'Notifications and Sounds', 'Privacy and Security',
-      'Data and Storage', 'Chat Settings', 'Power Saving', 'Language', 'Help',
+      'Data and Storage', 'Chat Settings', 'Power Saving', 'Language', 'Simulator', 'Help',
     ]) {
       await tapText(tester, row);
       expect(find.widgetWithText(AppBar, row), findsOneWidget, reason: row);

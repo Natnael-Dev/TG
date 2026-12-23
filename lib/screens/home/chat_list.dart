@@ -6,6 +6,8 @@ import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../chat/chat_screen.dart';
 import '../compose/new_message_screen.dart';
+import '../pickers.dart';
+import '../profile/edit_chat_screen.dart';
 import '../search/search_screen.dart';
 import '../stories/stories.dart';
 import 'chat_cell.dart';
@@ -97,6 +99,23 @@ class _ChatListState extends State<_ChatList> {
       ));
   }
 
+  Future<void> _chatAction(String action, Chat chat) async {
+    final store = context.store;
+    setState(_selected.clear);
+    switch (action) {
+      case 'edit':
+        await push(context, EditChatScreen(chatId: chat.id));
+      case 'duplicate':
+        store.duplicateChat(chat.id);
+        toast(context, 'Chat duplicated');
+      case 'unread':
+        final text = await askText(context,
+            title: 'Unread count', initial: '${chat.unread}', keyboard: TextInputType.number);
+        final n = int.tryParse(text?.trim() ?? '');
+        if (n != null && n >= 0 && store.chat(chat.id) != null) store.updateChat(chat.id, unread: n);
+    }
+  }
+
   PreferredSizeWidget _selectionBar(List<Chat> chosen) {
     final store = context.store;
     final allPinned = chosen.every((c) => c.pinned);
@@ -148,6 +167,16 @@ class _ChatListState extends State<_ChatList> {
             icon: Icon(anyUnread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined),
             onPressed: () => apply((c) => store.updateChat(c.id,
                 unread: anyUnread ? 0 : 1))),
+        if (chosen.length == 1)
+          PopupMenuButton<String>(
+            tooltip: 'Chat actions',
+            onSelected: (v) => _chatAction(v, chosen.first),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'edit', child: Text('Edit chat')),
+              PopupMenuItem(value: 'duplicate', child: Text('Duplicate chat')),
+              PopupMenuItem(value: 'unread', child: Text('Set unread count')),
+            ],
+          ),
       ],
     );
   }

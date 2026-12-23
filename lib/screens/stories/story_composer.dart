@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/media.dart';
 import '../../data/store.dart';
+import '../pickers.dart';
 import 'story_art.dart';
 import 'story_data.dart';
 
-/// Text-only story editor. The demo has no camera and says so.
+/// Story editor: text or a picked photo, posted as yourself or any contact.
+/// The demo has no camera and says so.
 class StoryComposer extends StatefulWidget {
   const StoryComposer({super.key});
 
@@ -16,6 +19,12 @@ class StoryComposer extends StatefulWidget {
 class _StoryComposerState extends State<StoryComposer> {
   final _text = TextEditingController();
   int _palette = 3;
+  String? _photo;
+
+  /// Null posts as the local user.
+  String? _author;
+
+  bool get _empty => _text.text.trim().isEmpty && _photo == null;
 
   @override
   void dispose() {
@@ -25,9 +34,14 @@ class _StoryComposerState extends State<StoryComposer> {
 
   void _post() {
     final caption = _text.text.trim();
-    if (caption.isEmpty) return;
+    if (_empty) return;
     final store = context.store;
-    StoryBox.of(store).post(Story(caption: caption, palette: _palette, time: store.clock()));
+    StoryBox.of(store).post(Story(
+        caption: caption,
+        palette: _palette,
+        time: store.clock(),
+        photo: _photo,
+        authorId: store.contact(_author)?.id));
     Navigator.of(context).pop();
   }
 
@@ -45,6 +59,11 @@ class _StoryComposerState extends State<StoryComposer> {
                     palette: _palette,
                     scene: StoryScene.plain,
                     child: Stack(children: [
+                      if (Media.resolve(_photo) case final file?)
+                        Positioned.fill(
+                          child: Image.file(file,
+                              fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox()),
+                        ),
                       Center(
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.fromLTRB(28, 64, 28, 28),
@@ -80,6 +99,47 @@ class _StoryComposerState extends State<StoryComposer> {
                         ),
                       ),
                       Positioned(
+                        left: 56,
+                        right: 104,
+                        top: 10,
+                        child: Center(
+                          child: ActionChip(
+                            key: const Key('story-author'),
+                            backgroundColor: Colors.black45,
+                            side: BorderSide.none,
+                            avatar: const Icon(Icons.person_outline, size: 18, color: Colors.white),
+                            label: Text(context.store.contact(_author)?.name ?? 'My Story',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white)),
+                            onPressed: () async {
+                              final person =
+                                  await pickPerson(context, me: true, title: 'Post story as');
+                              if (person != null && context.mounted) {
+                                setState(() =>
+                                    _author = person.id == context.store.me.id ? null : person.id);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 52,
+                        top: 4,
+                        child: IconButton(
+                          key: const Key('story-photo'),
+                          tooltip: _photo == null ? 'Add photo' : 'Remove photo',
+                          color: Colors.white,
+                          icon: Icon(_photo == null
+                              ? Icons.add_photo_alternate_outlined
+                              : Icons.hide_image_outlined),
+                          onPressed: () async {
+                            if (_photo != null) return setState(() => _photo = null);
+                            final picked = await pickImage(context);
+                            if (picked != null && mounted) setState(() => _photo = picked);
+                          },
+                        ),
+                      ),
+                      Positioned(
                         right: 4,
                         top: 4,
                         child: IconButton(
@@ -98,8 +158,8 @@ class _StoryComposerState extends State<StoryComposer> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
                 child: Text(
-                  'This demo has no camera. Text stories are never uploaded and '
-                  'disappear when you close the app.',
+                  'This demo has no camera. Stories are saved on this device '
+                  'and never uploaded.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white60, fontSize: 13),
                 ),
@@ -117,7 +177,7 @@ class _StoryComposerState extends State<StoryComposer> {
                       disabledBackgroundColor: Colors.white12,
                       disabledForegroundColor: Colors.white38,
                     ),
-                    onPressed: _text.text.trim().isEmpty ? null : _post,
+                    onPressed: _empty ? null : _post,
                     child: const Text('Post Story', style: TextStyle(fontSize: 16)),
                   ),
                 ),

@@ -5,7 +5,7 @@ import '../../data/store.dart';
 import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import 'chat_common.dart';
-import 'painters.dart';
+import 'media_widgets.dart';
 
 /// Full-screen viewer over all photos of a chat: swipe between them, pinch or
 /// double-tap to zoom, drag down to close.
@@ -96,8 +96,10 @@ class _PhotoViewerState extends State<PhotoViewer> {
                   onInteractionEnd: (_) => _setZoomed(),
                   child: Center(
                     child: AspectRatio(
-                      aspectRatio: PhotoArt.aspectFor(photos[i].seed),
-                      child: Hero(tag: 'photo-${photos[i].id}', child: PhotoArt(seed: photos[i].seed)),
+                      aspectRatio: photoAspect(photos[i]),
+                      child: Hero(
+                          tag: 'photo-${photos[i].id}',
+                          child: MessagePhoto(photos[i], fit: BoxFit.contain)),
                     ),
                   ),
                 ),

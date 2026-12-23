@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tg/screens/calls/call_editor.dart';
 import 'package:tg/screens/calls/call_screen.dart';
 import 'package:tg/screens/calls/calls_screen.dart';
 import 'package:tg/screens/compose/new_message_screen.dart';
+import 'package:tg/screens/compose/new_person_screen.dart';
 import 'package:tg/screens/contacts/add_contact_screen.dart';
 import 'package:tg/screens/contacts/contacts_screen.dart';
 import 'package:tg/screens/home/chat_list.dart';
@@ -81,6 +83,22 @@ void main() {
     testWidgets('channel $m', (t) async {
       await pumpScreen(t, const NewChannelScreen(), brightness: b);
       await snapshot('home_new_channel_$m');
+    });
+
+    testWidgets('simulator screens $m', (t) async {
+      await pumpScreen(t, const NewPersonScreen(), brightness: b);
+      await settle(t);
+      await snapshot('home_new_person_$m');
+      await pumpScreen(t, const CallEditorScreen(), brightness: b);
+      await settle(t);
+      await snapshot('home_call_editor_$m');
+      await pumpScreen(t, const SimulateCallScreen(), brightness: b);
+      await settle(t);
+      await snapshot('home_simulate_call_$m');
+      await pumpScreen(t, const CallScreen(contactId: 'c1', incoming: true), brightness: b);
+      await settle(t);
+      await snapshot('home_incoming_call_$m');
+      await t.pumpWidget(const SizedBox());
     });
 
     testWidgets('calls $m', (t) async {

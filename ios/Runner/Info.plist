@@ -26,6 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Choose music to add to your conversations.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos and videos to add to your conversations.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record voice messages and video sound.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos and videos to add to your conversations.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

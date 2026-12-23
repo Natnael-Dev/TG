@@ -8,7 +8,8 @@ import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import '../calls/call_screen.dart';
 import '../chat/chat_screen.dart';
-import '../settings/settings_common.dart';
+import 'edit_chat_screen.dart';
+import 'my_profile_screen.dart';
 import 'profile_header.dart';
 import 'shared_media.dart';
 
@@ -22,30 +23,15 @@ class ChatInfoScreen extends StatefulWidget {
 class _ChatInfoScreenState extends State<ChatInfoScreen> {
   int _tab = 0;
 
-  /// Confirms, leaves every screen that shows the chat, then deletes it.
-  Future<void> _remove(Chat chat, String title, String message, String action) async {
-    final store = context.store;
-    final navigator = Navigator.of(context);
-    if (!await confirm(context, title: title, message: message, action: action)) return;
-    navigator.popUntil((r) => r.isFirst);
-    store.deleteChat(chat.id);
-  }
-
-  List<String> _members(Chat chat) => <String>{
-        for (final m in chat.messages)
-          if (!m.outgoing && m.senderName != null) m.senderName!,
-      }.toList();
-
   String _subtitle(Chat chat, Contact? contact) => switch (chat.kind) {
         ChatKind.saved => 'your personal cloud-style notes',
         ChatKind.bot => 'bot',
-        ChatKind.group => '${compactCount(chat.memberCount)} member${chat.memberCount == 1 ? '' : 's'}',
+        ChatKind.group => '${compactCount(chat.memberCount)} member${chat.memberCount == 1 ? '' : 's'}'
+            '${chat.onlineCount > 0 ? ', ${compactCount(chat.onlineCount)} online' : ''}',
         ChatKind.channel => '${compactCount(chat.memberCount)} subscriber${chat.memberCount == 1 ? '' : 's'}',
         ChatKind.private => context.store.blocked.contains(chat.contactId)
             ? 'blocked'
-            : contact?.online == true
-                ? 'online'
-                : lastSeen(contact?.lastSeen, context.store.clock()),
+            : presenceText(contact, context.store.clock()),
       };
 
   Widget _action(IconData icon, String label, VoidCallback onTap) => Expanded(
@@ -94,7 +80,6 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     final group = kind == ChatKind.group, channel = kind == ChatKind.channel;
     final blocked = contact != null && store.blocked.contains(contact.id);
     final about = contact?.bio ?? '';
-    final members = group ? _members(chat) : const <String>[];
     final tabs = [if (group) 'Members', 'Media', 'Files', 'Links', 'Voice'];
     final tab = _tab.clamp(0, tabs.length - 1);
     void select(int i) => setState(() => _tab = i.clamp(0, tabs.length - 1));
@@ -108,6 +93,18 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
             name: chat.title,
             subtitle: _subtitle(chat, contact),
             verified: chat.verified,
+            premium: contact?.premium ?? false,
+            actions: [
+              if (contact != null)
+                IconButton(
+                    tooltip: 'Edit contact',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => push(context, EditProfileScreen(contactId: contact.id))),
+              IconButton(
+                  tooltip: 'Edit chat',
+                  icon: const Icon(Icons.tune),
+                  onPressed: () => push(context, EditChatScreen(chatId: chat.id))),
+            ],
             icon: kind == ChatKind.saved ? Icons.bookmark : null,
             topPadding: MediaQuery.paddingOf(context).top,
           ),
@@ -158,7 +155,8 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
               icon: Icons.block,
               color: context.tg.destructive,
               title: 'Block bot',
-              onTap: () => explain(context, 'Block bot', 'Blocking bots is not supported in this demo. You can mute or delete this chat instead.'),
+              onTap: () => confirmDeleteChat(context, chat,
+                  title: 'Block bot', message: 'Stop ${chat.title} and delete this chat?', action: 'Block'),
             ),
           if (kind == ChatKind.saved)
             SettingsRow(
@@ -177,9 +175,11 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
               color: context.tg.destructive,
               title: group ? 'Leave group' : channel ? 'Leave channel' : 'Delete chat',
               onTap: () => group || channel
-                  ? _remove(chat, group ? 'Leave group' : 'Leave channel',
-                      'Leave ${chat.title}? The chat will be removed from your list.', 'Leave')
-                  : _remove(chat, 'Delete chat', 'Delete the chat with ${chat.title}?', 'Delete'),
+                  ? confirmDeleteChat(context, chat,
+                      title: group ? 'Leave group' : 'Leave channel',
+                      message: 'Leave ${chat.title}? The chat will be removed from your list.',
+                      action: 'Leave')
+                  : confirmDeleteChat(context, chat, message: 'Delete the chat with ${chat.title}?'),
             ),
           const SectionGap(),
         ]),
@@ -197,7 +197,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
               child: Align(
                 alignment: Alignment.topCenter,
                 child: tabs[tab] == 'Members'
-                    ? _memberList(chat, members)
+                    ? _memberList(chat)
                     : SharedMedia(chat: chat, tab: tabs[tab]),
               ),
             ),
@@ -207,33 +207,38 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     );
   }
 
-  Widget _memberList(Chat chat, List<String> names) {
-    final me = context.store.me;
-    Widget member(String id, String name, String status) => ListTile(
+  Widget _memberList(Chat chat) {
+    final store = context.store;
+    final me = store.me;
+    final people = store.othersIn(chat);
+    // Histories can quote people who were never added as participants.
+    final ids = {for (final p in people) p.id};
+    final names = <String>{
+      for (final m in chat.messages)
+        if (!m.outgoing && m.senderName != null && !ids.contains(m.senderId) && !people.any((p) => p.name == m.senderName))
+          m.senderName!,
+    };
+    Widget member(String id, String name, String status, VoidCallback? onTap) => ListTile(
           leading: Avatar(id: id, name: name, size: 42),
           title: Text(name),
           subtitle: Text(status),
-          onTap: id == me.id ? null : () => _openMember(name),
+          onTap: onTap,
         );
+    final hidden = chat.memberCount - people.length - names.length - 1;
     return Column(children: [
-      member(me.id, me.name, 'online'),
-      for (final n in names) member(n, n, 'member'),
-      if (chat.memberCount > names.length + 1)
+      member(me.id, me.name, 'online', null),
+      for (final p in people) member(p.id, p.name, presenceText(p, store.clock()), () => _openMember(p)),
+      for (final n in names)
+        member(n, n, 'member', () => toast(context, 'No profile available for $n')),
+      if (hidden > 0)
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Text('Only members who have posted are listed in this demo.',
+          child: Text('and ${compactCount(hidden)} more member${hidden == 1 ? '' : 's'}',
               textAlign: TextAlign.center, style: TextStyle(color: context.tg.secondaryText)),
         ),
     ]);
   }
 
-  void _openMember(String name) {
-    final store = context.store;
-    final contact = store.contacts.where((c) => c.name == name).firstOrNull;
-    if (contact == null) {
-      toast(context, 'No profile available for $name');
-      return;
-    }
-    push(context, ChatInfoScreen(chatId: store.chatWithContact(contact.id).id));
-  }
+  void _openMember(Contact contact) =>
+      push(context, ChatInfoScreen(chatId: context.store.chatWithContact(contact.id).id));
 }

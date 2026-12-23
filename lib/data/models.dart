@@ -96,6 +96,7 @@ class Message {
     this.media,
     this.fileName,
     this.fileSize = 0,
+    this.manualStatus = false,
   })  : options = options ?? [],
         votes = votes ?? [],
         reactions = reactions ?? {};
@@ -118,6 +119,9 @@ class Message {
   /// Attached file, a [Media] reference, with its original name and byte size.
   String? media, fileName;
   int fileSize;
+
+  /// The status was chosen by the user, so nothing adjusts it.
+  bool manualStatus;
   bool edited, pinned;
 
   /// Seed for locally generated artwork and waveforms.
@@ -171,6 +175,7 @@ class Message {
         'media': media,
         'fileName': fileName,
         'fileSize': fileSize,
+        'manualStatus': manualStatus,
       };
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -197,6 +202,7 @@ class Message {
         media: j['media'],
         fileName: j['fileName'],
         fileSize: j['fileSize'] ?? 0,
+        manualStatus: j['manualStatus'] ?? false,
       );
 }
 

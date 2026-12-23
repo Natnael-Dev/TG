@@ -7,6 +7,7 @@ import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../calls/call_screen.dart';
 import '../chat/chat_screen.dart';
+import '../profile/my_profile_screen.dart';
 import 'add_contact_screen.dart';
 import 'contact_widgets.dart';
 
@@ -95,8 +96,18 @@ class _ContactsScreenState extends State<ContactsScreen> {
         ),
       );
 
+  Future<void> _delete(Contact c) async {
+    final store = context.store;
+    if (await confirm(context,
+        title: 'Delete contact',
+        message: 'Delete ${c.name}? Their private chat and call history are removed too.')) {
+      store.deleteContact(c.id);
+    }
+  }
+
   void _actions(Contact c) => showModalBottomSheet<void>(
         context: context,
+        isScrollControlled: true,
         builder: (ctx) {
           Widget row(IconData icon, String title, VoidCallback onTap) => SettingsRow(
               icon: icon,
@@ -106,13 +117,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
                 onTap();
               });
           return SafeArea(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SectionHeader(c.name),
               row(Icons.chat_bubble_outline, 'Send message', () => _openChat(c)),
               row(Icons.call_outlined, 'Call', () => push(context, CallScreen(contactId: c.id))),
               row(Icons.videocam_outlined, 'Video call',
                   () => push(context, CallScreen(contactId: c.id, video: true))),
+              row(Icons.edit_outlined, 'Edit contact', () => push(context, EditProfileScreen(contactId: c.id))),
+              row(Icons.delete_outline, 'Delete contact', () => _delete(c)),
             ]),
+            ),
           );
         },
       );

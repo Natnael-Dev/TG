@@ -8,7 +8,9 @@ import '../../widgets/common.dart';
 import '../chat/chat_screen.dart';
 import '../contacts/add_contact_screen.dart';
 import '../contacts/contact_widgets.dart';
+import '../pickers.dart';
 import 'member_picker.dart';
+import 'new_person_screen.dart';
 
 /// Leaves the creation flow and opens [chatId] on top of the home screen.
 void _openChat(BuildContext context, String chatId) => Navigator.of(context).pushAndRemoveUntil(
@@ -41,6 +43,10 @@ class NewMessageScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('New Message')),
       body: ListView(children: [
+        ActionRow(
+            icon: Icons.add_comment_outlined,
+            title: 'New chat with a new person',
+            onTap: () => push(context, const NewPersonScreen())),
         ActionRow(icon: Icons.group_outlined, title: 'New Group', onTap: () => push(context, const NewGroupScreen())),
         ActionRow(
             icon: Icons.person_add_alt,
@@ -101,6 +107,7 @@ class GroupDetailsScreen extends StatefulWidget {
 class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
+  String? _photo;
 
   @override
   void dispose() {
@@ -110,8 +117,8 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
 
   void _create() {
     if (!_form.currentState!.validate()) return;
-    final chat = context.store
-        .createGroup(_name.text.trim(), kind: ChatKind.group, members: widget.members.length + 1);
+    final chat = context.store.createGroup(_name.text.trim(),
+        kind: ChatKind.group, members: widget.members.length + 1, memberIds: widget.members, photo: _photo);
     _openChat(context, chat.id);
   }
 
@@ -122,8 +129,9 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
       appBar: AppBar(title: const Text('New Group')),
       floatingActionButton: _nextButton(context, 'Create group', Icons.check, _create),
       body: ListView(children: [
+        PhotoField(name: _name.text, photo: _photo, onChanged: (v) => setState(() => _photo = v)),
         Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           child: Form(
             key: _form,
             child: TextFormField(
@@ -158,6 +166,7 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _description = TextEditingController();
+  String? _photo;
 
   @override
   void dispose() {
@@ -168,7 +177,8 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
 
   void _next() {
     if (!_form.currentState!.validate()) return;
-    push(context, ChannelSubscribersScreen(name: _name.text.trim(), description: _description.text.trim()));
+    push(context,
+        ChannelSubscribersScreen(name: _name.text.trim(), description: _description.text.trim(), photo: _photo));
   }
 
   @override
@@ -178,6 +188,7 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
         body: Form(
           key: _form,
           child: ListView(padding: const EdgeInsets.all(18), children: [
+            PhotoField(name: _name.text, photo: _photo, onChanged: (v) => setState(() => _photo = v)),
             TextFormField(
               key: const ValueKey('channel-name'),
               controller: _name,
@@ -206,8 +217,9 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
 }
 
 class ChannelSubscribersScreen extends StatefulWidget {
-  const ChannelSubscribersScreen({super.key, required this.name, required this.description});
+  const ChannelSubscribersScreen({super.key, required this.name, required this.description, this.photo});
   final String name, description;
+  final String? photo;
   @override
   State<ChannelSubscribersScreen> createState() => _ChannelSubscribersScreenState();
 }
@@ -221,7 +233,11 @@ class _ChannelSubscribersScreenState extends State<ChannelSubscribersScreen> {
             title: _twoLineTitle(context, 'Add Subscribers', '${_members.length} selected (optional)')),
         floatingActionButton: _nextButton(context, 'Create channel', Icons.check, () {
           final chat = context.store.createGroup(widget.name,
-              kind: ChatKind.channel, members: _members.length + 1, description: widget.description);
+              kind: ChatKind.channel,
+              members: _members.length + 1,
+              description: widget.description,
+              memberIds: _members.toList(),
+              photo: widget.photo);
           _openChat(context, chat.id);
         }),
         body: MemberPicker(selected: _members, onChanged: () => setState(() {})),

@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/media.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import 'chat_common.dart';
+import 'devices.dart';
 import 'emoji_panel.dart';
 
 /// Title and preview shown above the input while replying or editing.
@@ -24,13 +27,22 @@ class Composer extends StatefulWidget {
     required this.onSend,
     required this.onAttach,
     required this.onVoice,
+    required this.onSticker,
+    this.onLongSend,
+    this.above,
   });
   final TextEditingController controller;
   final FocusNode focusNode;
   final ComposerContext? header;
   final bool editing;
   final VoidCallback onCancelHeader, onSend, onAttach;
-  final ValueChanged<int> onVoice;
+  /// Length in seconds and the recording's media reference, null if simulated.
+  final void Function(int seconds, String? media) onVoice;
+  final ValueChanged<int> onSticker;
+  final VoidCallback? onLongSend;
+
+  /// Shown just above the input.
+  final Widget? above;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -45,6 +57,11 @@ class _ComposerState extends State<Composer> {
   Offset _origin = Offset.zero;
   Timer? _hold, _clock;
 
+  VoiceRecorder? _recorder;
+  Future<bool>? _capture;
+  File? _file;
+  bool _simulated = false;
+
   @override
   void initState() {
     super.initState();
@@ -58,6 +75,19 @@ class _ComposerState extends State<Composer> {
     widget.focusNode.removeListener(_onFocus);
     _hold?.cancel();
     _clock?.cancel();
+    final recorder = _recorder, capture = _capture, file = _file;
+    if (recorder != null) {
+      // Leaving mid-recording discards it.
+      Future<void> discard() async {
+        if (_recording && capture != null && await capture) {
+          await recorder.cancel();
+          if (file != null && file.existsSync()) file.deleteSync();
+        }
+        recorder.dispose();
+      }
+
+      discard().ignore();
+    }
     super.dispose();
   }
 
@@ -94,7 +124,36 @@ class _ComposerState extends State<Composer> {
     );
   }
 
-  // Recording is simulated: only the duration is kept, no microphone is used.
+  // Recording uses the microphone when it can; otherwise only the length is
+  // kept and the voice note is simulated.
+
+  Future<bool> _startCapture() async {
+    try {
+      final file = _file = Media.newFile('m4a');
+      return await (_recorder ??= ChatDevices.instance.recorder()).start(file.path);
+    } catch (e) {
+      debugPrint('Recording unavailable: $e');
+      return false;
+    }
+  }
+
+  /// Stops the microphone and returns the recording's media reference.
+  Future<String?> _endCapture({required bool keep}) async {
+    final capture = _capture, recorder = _recorder, file = _file;
+    if (capture == null || recorder == null || !await capture) return null;
+    try {
+      if (keep) {
+        await recorder.stop();
+        if (file != null && file.existsSync() && file.lengthSync() > 0) return Media.nameOf(file);
+      } else {
+        await recorder.cancel();
+        if (file != null && file.existsSync()) file.deleteSync();
+      }
+    } catch (e) {
+      debugPrint('Recording failed: $e');
+    }
+    return null;
+  }
 
   void _pointerDown(PointerDownEvent e) {
     if (_recording) return;
@@ -109,6 +168,11 @@ class _ComposerState extends State<Composer> {
       _locked = false;
       _ticks = 0;
       _slide = 0;
+      _simulated = false;
+    });
+    final capture = _capture = _startCapture();
+    capture.then((ok) {
+      if (mounted && !ok && identical(_capture, capture)) setState(() => _simulated = true);
     });
     _clock = Timer.periodic(const Duration(milliseconds: 100), (_) => setState(() => _ticks++));
   }
@@ -116,7 +180,10 @@ class _ComposerState extends State<Composer> {
   void _pointerMove(PointerMoveEvent e) {
     if (!_recording || _locked) return;
     final delta = e.position - _origin;
-    if (-delta.dx > _cancelDistance) return _finish(send: false);
+    if (-delta.dx > _cancelDistance) {
+      _finish(send: false);
+      return;
+    }
     if (-delta.dy > _lockDistance) {
       HapticFeedback.selectionClick();
       setState(() => _locked = true);
@@ -128,19 +195,22 @@ class _ComposerState extends State<Composer> {
   void _pointerUp(PointerUpEvent e) {
     if (_hold?.isActive ?? false) {
       _hold!.cancel();
-      toast(context, 'Hold to record. Recording is simulated.');
+      toast(context, 'Hold to record a voice message.');
     } else if (_recording && !_locked) {
       _finish(send: true);
     }
   }
 
-  void _finish({required bool send}) {
+  Future<void> _finish({required bool send}) async {
     _clock?.cancel();
     final seconds = _ticks ~/ 10;
+    final keep = send && seconds >= 1;
     setState(() => _recording = false);
-    if (!send) return;
-    if (seconds < 1) return toast(context, 'Recording too short');
-    widget.onVoice(seconds);
+    if (send && !keep) toast(context, 'Recording too short');
+    final media = await _endCapture(keep: keep);
+    if (!keep || !mounted) return;
+    if (media == null) toast(context, 'Microphone unavailable: sent a simulated voice note');
+    widget.onVoice(seconds, media);
   }
 
   Widget _iconButton(String tooltip, IconData icon, VoidCallback onPressed) => IconButton(
@@ -185,6 +255,10 @@ class _ComposerState extends State<Composer> {
         const SizedBox(width: 8),
         Text('${durationLabel(_ticks ~/ 10)},${_ticks % 10}',
             style: TextStyle(fontSize: 16, color: context.tg.text)),
+        if (_simulated) ...[
+          const SizedBox(width: 6),
+          Text('Simulated', style: TextStyle(fontSize: 12, color: context.tg.destructive)),
+        ],
         Expanded(
           child: _locked
               ? Center(
@@ -236,6 +310,7 @@ class _ComposerState extends State<Composer> {
         child: GestureDetector(
           key: const ValueKey('send'),
           onTap: widget.onSend,
+          onLongPress: widget.onLongSend,
           child: circle(widget.editing ? Icons.check : Icons.send, filled: true),
         ),
       );
@@ -303,6 +378,7 @@ class _ComposerState extends State<Composer> {
         if (!didPop && _emoji) setState(() => _emoji = false);
       },
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ?widget.above,
         SafeArea(
           top: false,
           bottom: !_emoji,
@@ -351,7 +427,9 @@ class _ComposerState extends State<Composer> {
           ),
         ),
         if (_emoji)
-          SafeArea(top: false, child: EmojiPanel(onPick: _insert, onBackspace: _backspace)),
+          SafeArea(
+              top: false,
+              child: EmojiPanel(onPick: _insert, onBackspace: _backspace, onSticker: widget.onSticker)),
       ]),
     );
   }

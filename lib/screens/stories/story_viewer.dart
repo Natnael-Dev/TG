@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/media.dart';
 import '../../data/store.dart';
 import '../../widgets/common.dart';
 import '../chat/chat_screen.dart';
@@ -220,7 +221,15 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
               palette: _story.palette,
               scene: _story.scene,
               child: Stack(children: [
-                _caption(),
+                if (Media.resolve(_story.photo) case final file?)
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: Image.file(file,
+                          fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox()),
+                    ),
+                  ),
+                if (_story.caption.isNotEmpty) _caption(),
                 // Holding hides the controls, as in the real app.
                 AnimatedOpacity(
                   opacity: _held ? 0 : 1,
@@ -245,7 +254,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
         shadows: const [Shadow(color: Colors.black45, blurRadius: 12)],
       ),
     );
-    final centred = _story.scene == StoryScene.plain;
+    final centred = _story.scene == StoryScene.plain && _story.photo == null;
     return Positioned.fill(
       top: 70,
       child: Align(
@@ -294,6 +303,14 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                     style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
               ]),
             ),
+            if (!_author.mine && _story.key != null)
+              IconButton(
+                key: const Key('story-delete'),
+                tooltip: 'Delete story',
+                color: Colors.white,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _delete,
+              ),
             IconButton(
               key: const Key('story-close'),
               tooltip: 'Close',

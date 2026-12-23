@@ -6,6 +6,7 @@ import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../chat/chat_screen.dart';
 import '../compose/new_message_screen.dart';
+import '../compose/new_person_screen.dart';
 
 /// Switches between light and dark, starting from what is on screen now.
 void toggleNightMode(BuildContext context) => context.store.setThemeMode(
@@ -78,6 +79,7 @@ class _HomeDrawer extends StatelessWidget {
           child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
             if (saved != null)
               item(Icons.bookmark_border, 'Saved Messages', () => go(ChatScreen(chatId: saved.id))),
+            item(Icons.add_comment_outlined, 'New Chat', () => go(const NewPersonScreen())),
             item(Icons.group_outlined, 'New Group', () => go(const NewGroupScreen())),
             item(Icons.campaign_outlined, 'New Channel', () => go(const NewChannelScreen())),
             item(Icons.person_outline, 'Contacts', () => tab(1)),

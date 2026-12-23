@@ -69,6 +69,16 @@ void main() {
     expect(s.chat('g1')!.memberIds, ['c2', 'c3', 'c4']);
   });
 
+  test('a status chosen by hand survives a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final s = make(prefs);
+    final m = s.send('h2', 'stuck');
+    s.updateMessage('h2', m.id, (m) => m.status = MessageStatus.sent);
+    s.updateMessage('h2', m.id, (m) => m.status = MessageStatus.sending);
+    expect(make(prefs).chat('h2')!.messages.last.status, MessageStatus.sending);
+  });
+
   test('deleting a person removes their chat and membership', () {
     final s = make()..deleteContact('c2');
     expect(s.chat('h2'), isNull);

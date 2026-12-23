@@ -53,12 +53,20 @@ class ContactRow extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(contact.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+              Row(children: [
+                Flexible(
+                  child: Text(contact.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                ),
+                if (contact.premium)
+                  Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Icon(Icons.star_rounded, size: 16, color: c.accent, semanticLabel: 'Premium')),
+              ]),
               const SizedBox(height: 2),
-              Text(contact.online ? 'online' : lastSeen(contact.lastSeen, context.store.clock()),
+              Text(presenceText(contact, context.store.clock()),
                   style: TextStyle(fontSize: 14, color: contact.online ? c.accent : c.secondaryText)),
             ]),
           ),

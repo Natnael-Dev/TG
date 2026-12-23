@@ -1,29 +1,89 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
+import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import 'chat_common.dart';
+import 'devices.dart';
 import 'painters.dart';
 
 /// One message to be sent as the result of the attachment sheet.
-typedef Attachment = ({MessageType type, String text, int seed, List<String>? options});
+typedef Attachment = ({
+  MessageType type,
+  String text,
+  int seed,
+  int duration,
+  List<String>? options,
+  String? media,
+  String? fileName,
+  int fileSize,
+});
 
-Future<List<Attachment>?> showAttachSheet(BuildContext context) =>
-    showModalBottomSheet<List<Attachment>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: context.tg.surface,
-      builder: (_) => const FractionallySizedBox(heightFactor: 0.72, child: EmojiText(child: _AttachSheet())),
+Future<List<Attachment>?> showAttachSheet(BuildContext context) {
+  final messenger = ScaffoldMessenger.of(context);
+  return showModalBottomSheet<List<Attachment>>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: context.tg.surface,
+    builder: (_) => FractionallySizedBox(
+        heightFactor: 0.72,
+        child: EmojiText(
+            child: _AttachSheet(
+                onError: (text) => messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating))))),
+  );
+}
+
+Attachment _item(MessageType type, String text,
+        {int seed = 0,
+        int duration = 0,
+        List<String>? options,
+        String? media,
+        String? fileName,
+        int fileSize = 0}) =>
+    (
+      type: type,
+      text: text,
+      seed: seed,
+      duration: duration,
+      options: options,
+      media: media,
+      fileName: fileName,
+      fileSize: fileSize,
     );
 
-Attachment _item(MessageType type, String text, {int seed = 0, List<String>? options}) =>
-    (type: type, text: text, seed: seed, options: options);
+/// Copies a picked file into the app and describes the message for it.
+Future<Attachment> _import(Picked p, MessageType type) async {
+  final devices = ChatDevices.instance;
+  final media = await Media.import(p.path);
+  final file = Media.resolve(media)!;
+  var seed = 0, duration = 0;
+  if (type == MessageType.photo) {
+    seed = ((await devices.imageAspect(file.path) ?? 1) * 1000).round();
+  } else if (type == MessageType.video || type == MessageType.audio) {
+    final length = await devices.mediaDuration(file.path, video: type == MessageType.video);
+    duration = ((length?.inMilliseconds ?? 0) / 1000).round();
+    seed = p.name.length;
+  }
+  return _item(type, type == MessageType.file ? p.name : '',
+      seed: seed,
+      duration: duration,
+      media: media,
+      fileName: p.name,
+      fileSize: await File(file.path).length());
+}
 
 class _AttachSheet extends StatefulWidget {
-  const _AttachSheet();
+  const _AttachSheet({required this.onError});
+  final ValueChanged<String> onError;
+
   @override
   State<_AttachSheet> createState() => _AttachSheetState();
 }
@@ -33,6 +93,8 @@ class _AttachSheetState extends State<_AttachSheet> {
   final List<int> _picked = [];
   final List<int> _photos = List.generate(14, (i) => i * 3 + 2);
   final _caption = TextEditingController();
+  final _place = TextEditingController();
+  bool _busy = false;
 
   static const _tabs = <(IconData, String, Color)>[
     (Icons.photo, 'Gallery', Color(0xFF3B9BF0)),
@@ -45,15 +107,51 @@ class _AttachSheetState extends State<_AttachSheet> {
   @override
   void dispose() {
     _caption.dispose();
+    _place.dispose();
     super.dispose();
   }
 
   void _done(List<Attachment> items) => Navigator.pop(context, items);
 
+  /// Runs a picker and sends what was chosen. Cancelling keeps the sheet open.
+  Future<void> _pick(MessageType type, Future<List<Picked?>> Function() picker) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final items = [for (final p in await picker()) if (p != null) await _import(p, type)];
+      if (!mounted) return;
+      if (items.isEmpty) return setState(() => _busy = false);
+      // A caption typed for the samples goes on the first picked photo too.
+      final caption = _caption.text.trim();
+      if (caption.isNotEmpty && type == MessageType.photo) {
+        final f = items.first;
+        items[0] = _item(f.type, caption,
+            seed: f.seed, media: f.media, fileName: f.fileName, fileSize: f.fileSize);
+      }
+      _done(items);
+    } catch (e) {
+      debugPrint('Attaching failed: $e');
+      if (!mounted) return;
+      widget.onError('Could not attach: check that access is allowed and the file exists');
+      Navigator.pop(context);
+    }
+  }
+
+  Widget _tile(IconData icon, String label, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        child: ColoredBox(
+          color: context.tg.sectionGap,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 32, color: context.tg.secondaryText),
+            Text(label, style: TextStyle(color: context.tg.secondaryText)),
+          ]),
+        ),
+      );
+
   Widget _gallery() => Column(children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: Text('Generated sample photos (simulation)',
+          child: Text('From your device, or generated sample photos',
               style: TextStyle(fontSize: 12, color: context.tg.secondaryText)),
         ),
         Expanded(
@@ -63,23 +161,20 @@ class _AttachSheetState extends State<_AttachSheet> {
             crossAxisSpacing: 3,
             padding: const EdgeInsets.symmetric(horizontal: 3),
             children: [
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    final seed = context.store.clock().millisecond + _photos.length * 7;
-                    _photos.insert(0, seed);
-                    _picked.add(seed);
-                  });
-                  toast(context, 'Simulated camera: a generated photo was added');
-                },
-                child: ColoredBox(
-                  color: context.tg.sectionGap,
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(Icons.photo_camera, size: 32, color: context.tg.secondaryText),
-                    Text('Camera', style: TextStyle(color: context.tg.secondaryText)),
-                  ]),
-                ),
-              ),
+              _tile(Icons.photo_camera, 'Camera',
+                  () => _pick(MessageType.photo, () async => [await ChatDevices.instance.takePhoto()])),
+              _tile(Icons.photo_library_outlined, 'Photos',
+                  () => _pick(MessageType.photo, () => ChatDevices.instance.pickImages())),
+              _tile(
+                  Icons.video_library_outlined,
+                  'Videos',
+                  () => _pick(MessageType.video,
+                      () async => [await ChatDevices.instance.pickVideo(camera: false)])),
+              _tile(
+                  Icons.videocam_outlined,
+                  'Record video',
+                  () => _pick(MessageType.video,
+                      () async => [await ChatDevices.instance.pickVideo(camera: true)])),
               for (final seed in _photos)
                 GestureDetector(
                   key: ValueKey('gallery-$seed'),
@@ -136,7 +231,16 @@ class _AttachSheetState extends State<_AttachSheet> {
       ]);
 
   Widget _files() => ListView(children: [
-        const SectionHeader('Sample files (simulated storage)'),
+        const SectionHeader('From your device'),
+        SettingsRow(
+            icon: Icons.folder_open,
+            title: 'Choose a document',
+            onTap: () => _pick(MessageType.file, () => ChatDevices.instance.pickFiles(audio: false))),
+        SettingsRow(
+            icon: Icons.music_note,
+            title: 'Choose music or audio',
+            onTap: () => _pick(MessageType.audio, () => ChatDevices.instance.pickFiles(audio: true))),
+        const SectionHeader('Sample files (no content)'),
         for (final f in const [
           'meeting-notes.txt',
           'trip-budget.xlsx',
@@ -151,11 +255,18 @@ class _AttachSheetState extends State<_AttachSheet> {
 
   Widget _location() => Column(children: [
         const Expanded(child: MapArt()),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 21),
+          child: TextField(
+            controller: _place,
+            decoration: const InputDecoration(hintText: 'Place name (optional)'),
+          ),
+        ),
         SettingsRow(
           icon: Icons.my_location,
-          title: 'Send my current location',
-          subtitle: 'Simulated position; no GPS is used',
-          onTap: () => _done([_item(MessageType.location, '')]),
+          title: 'Send this location',
+          subtitle: 'Simulated map; no GPS is used',
+          onTap: () => _done([_item(MessageType.location, _place.text.trim())]),
         ),
       ]);
 
@@ -173,6 +284,7 @@ class _AttachSheetState extends State<_AttachSheet> {
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(children: [
+          if (_busy) const LinearProgressIndicator(),
           Expanded(
             child: switch (_tab) {
               0 => _gallery(),

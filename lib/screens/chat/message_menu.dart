@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../theme/tg_theme.dart';
 import 'chat_common.dart';
 
-enum MessageAction { reply, copy, edit, pin, forward, select, delete }
+enum MessageAction { reply, copy, edit, customize, pin, forward, select, delete }
 
 /// Result of the long-press menu: either an action or a reaction.
 typedef MenuResult = ({MessageAction? action, String? reaction});

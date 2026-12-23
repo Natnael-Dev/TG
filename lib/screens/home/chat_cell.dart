@@ -14,7 +14,8 @@ class ChatAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Avatar(
-        id: chat.contactId ?? chat.id,
+        // A picture set on the chat itself wins over the contact's.
+        id: chat.photo != null ? chat.id : chat.contactId ?? chat.id,
         name: chat.title,
         size: size,
         icon: chat.kind == ChatKind.saved ? Icons.bookmark_rounded : null,
@@ -54,8 +55,9 @@ class ChatCell extends StatelessWidget {
     final grey = TextStyle(fontSize: 15, color: c.secondaryText);
     Widget line(InlineSpan span) =>
         Text.rich(span, maxLines: 1, overflow: TextOverflow.ellipsis, style: grey);
-    if (context.store.typing.contains(chat.id)) {
-      return line(TextSpan(text: 'typing…', style: TextStyle(color: c.accent)));
+    final activity = context.store.activityLabel(chat.id);
+    if (activity != null) {
+      return line(TextSpan(text: activity, style: TextStyle(color: c.accent)));
     }
     if (chat.draft.isNotEmpty) {
       return line(TextSpan(children: [
@@ -123,6 +125,11 @@ class ChatCell extends StatelessWidget {
                             overflow: TextOverflow.fade,
                             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
                       ),
+                      if (context.store.contact(chat.contactId)?.premium ?? false)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Icon(Icons.star_rounded, size: 17, color: c.accent, semanticLabel: 'Premium'),
+                        ),
                       if (chat.verified)
                         Padding(
                           padding: const EdgeInsets.only(left: 4),

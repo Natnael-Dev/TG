@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../theme/tg_theme.dart';
+import 'stickers.dart';
 
 const _categories = <(IconData, String, String)>[
   (Icons.emoji_emotions_outlined, 'Smileys', '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤭 🤫 🤔 🤐 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 😴 😷 🤒 🥵 🥶 🥳 😎 🤓 😕 😟 😮 😲 🥺 😢 😭 😱 😤 😡 🤯'),
@@ -14,8 +15,9 @@ const _categories = <(IconData, String, String)>[
 
 /// Emoji keyboard replacement shown below the input field.
 class EmojiPanel extends StatefulWidget {
-  const EmojiPanel({super.key, required this.onPick, required this.onBackspace});
+  const EmojiPanel({super.key, required this.onPick, required this.onBackspace, required this.onSticker});
   final ValueChanged<String> onPick;
+  final ValueChanged<int> onSticker;
   final VoidCallback onBackspace;
 
   static const height = 290.0;
@@ -30,7 +32,8 @@ class _EmojiPanelState extends State<EmojiPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final (_, label, all) = _categories[_tab];
+    final sticker = _tab == _categories.length;
+    final (_, label, all) = _categories[sticker ? 0 : _tab];
     Widget grid(List<String> emoji) => SliverGrid.count(
           crossAxisCount: 8,
           children: [
@@ -59,7 +62,22 @@ class _EmojiPanelState extends State<EmojiPanel> {
         height: math.min(EmojiPanel.height, MediaQuery.sizeOf(context).height * 0.45),
         child: Column(children: [
           Expanded(
-            child: CustomScrollView(key: ValueKey(_tab), slivers: [
+            child: sticker
+                ? GridView.count(
+                    crossAxisCount: 4,
+                    padding: const EdgeInsets.all(8),
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    children: [
+                      for (var i = 0; i < stickers.length; i++)
+                        InkResponse(
+                          key: ValueKey('sticker-$i'),
+                          onTap: () => widget.onSticker(i),
+                          child: Center(child: StickerArt(i, size: 70)),
+                        ),
+                    ],
+                  )
+                : CustomScrollView(key: ValueKey(_tab), slivers: [
               if (_tab == 0 && _recent.isNotEmpty) ...[title('Recently used'), grid(_recent.toList())],
               title(label),
               grid(all.split(' ')),
@@ -76,6 +94,14 @@ class _EmojiPanelState extends State<EmojiPanel> {
                   onPressed: () => setState(() => _tab = i),
                 ),
               ),
+            Expanded(
+              child: IconButton(
+                tooltip: 'Stickers',
+                color: sticker ? context.tg.accent : context.tg.secondaryText,
+                icon: const Icon(Icons.sticky_note_2_outlined),
+                onPressed: () => setState(() => _tab = _categories.length),
+              ),
+            ),
             Expanded(
               child: IconButton(
                 tooltip: 'Backspace',

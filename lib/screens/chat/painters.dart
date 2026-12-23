@@ -8,20 +8,23 @@ import 'chat_common.dart';
 
 /// Original chat wallpaper: a soft gradient with small hand-drawn doodles.
 class Wallpaper extends StatelessWidget {
-  const Wallpaper({super.key});
+  const Wallpaper({super.key, this.color});
+
+  /// This chat's own background (ARGB), overriding the app-wide one.
+  final int? color;
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _WallpaperPainter(
-              isDark(context),
-              context.store.wallpaper == null
-                  ? context.tg.chatBackground
-                  : Color(context.store.wallpaper!),
-              custom: context.store.wallpaper != null),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final chosen = color ?? context.store.wallpaper;
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _WallpaperPainter(isDark(context),
+            chosen == null ? context.tg.chatBackground : Color(chosen),
+            custom: chosen != null),
+      ),
+    );
+  }
 }
 
 class _WallpaperPainter extends CustomPainter {

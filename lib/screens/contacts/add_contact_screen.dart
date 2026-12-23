@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
+import '../pickers.dart';
 
 String _digits(String s) => s.replaceAll(RegExp(r'\D'), '');
 
@@ -30,6 +31,7 @@ class _AddContactScreenState extends State<AddContactScreen> {
   final _first = TextEditingController();
   final _last = TextEditingController();
   final _phone = TextEditingController();
+  String? _photo;
 
   @override
   void dispose() {
@@ -42,7 +44,9 @@ class _AddContactScreenState extends State<AddContactScreen> {
   void _save() {
     if (!_form.currentState!.validate()) return;
     final name = '${_first.text.trim()} ${_last.text.trim()}'.trim();
-    context.store.addContact(name, _phone.text.trim());
+    final store = context.store;
+    final person = store.addContact(name, _phone.text.trim());
+    if (_photo != null) store.saveContact(person..photo = _photo);
     toast(context, '$name added to contacts');
     Navigator.pop(context);
   }
@@ -55,6 +59,10 @@ class _AddContactScreenState extends State<AddContactScreen> {
         body: Form(
           key: _form,
           child: ListView(padding: const EdgeInsets.all(20), children: [
+            PhotoField(
+                name: '${_first.text} ${_last.text}',
+                photo: _photo,
+                onChanged: (v) => setState(() => _photo = v)),
             TextFormField(
               key: const ValueKey('first-name'),
               controller: _first,

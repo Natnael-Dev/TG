@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
@@ -12,10 +15,14 @@ import 'attach_sheet.dart';
 import 'chat_common.dart';
 import 'composer.dart';
 import 'forward_sheet.dart';
+import 'media_widgets.dart';
 import 'message_bubble.dart';
+import 'message_editor.dart';
 import 'message_menu.dart';
 import 'painters.dart';
 import 'photo_viewer.dart';
+import 'sim.dart';
+import 'stickers.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.chatId});
@@ -43,6 +50,14 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _searching = false, _showDown = false;
   int _match = 0, _pin = 0, _newBelow = 0;
   String? _lastId;
+
+  // Playback: the first [_shown] of [_replay] are on screen. Nothing is stored.
+  List<Message>? _replay;
+  int _shown = 0;
+  double _speed = 1;
+  bool _replayActing = false;
+  Timer? _replayTimer;
+  final _blank = TextEditingController();
 
   String get _id => widget.chatId;
 
@@ -88,6 +103,8 @@ class _ChatScreenState extends State<ChatScreen> {
     Future.microtask(() {
       if (identical(store.chat(_id), opened)) store.setDraft(_id, draft);
     });
+    _replayTimer?.cancel();
+    _blank.dispose();
     _lifecycle.dispose();
     _input.dispose();
     _focus.dispose();
@@ -157,18 +174,46 @@ class _ChatScreenState extends State<ChatScreen> {
     final reply = _replyTo;
     _input.clear();
     setState(() => _replyTo = null);
-    _store.send(_id, text, replyToId: reply);
-    _toBottom();
+    final chat = _store.chat(_id)!;
+    final side = sideOf(_store, chat);
+    final m = _store.send(_id, text, replyToId: reply, senderId: side);
+    // Only the local side's messages clear the stored draft on their own.
+    if (side != null) _store.setDraft(_id, '');
+    _reveal(m);
   }
 
-  void _sendOther(MessageType type, {String text = '', int seed = 0, int duration = 0, List<String>? options}) {
-    final draft = _store.chat(_id)!.draft;
-    _store.send(_id, text,
-        type: type, seed: seed, duration: duration, options: options, replyToId: _replyTo);
+  /// Scrolls to a new message, which a chosen time may place mid-history.
+  void _reveal(Message m) {
+    if (_store.chat(_id)!.last?.id == m.id) return _toBottom();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _jumpTo(m.id);
+    });
+  }
+
+  void _sendOther(MessageType type,
+      {String text = '',
+      int seed = 0,
+      int duration = 0,
+      List<String>? options,
+      String? media,
+      String? fileName,
+      int fileSize = 0}) {
+    final chat = _store.chat(_id)!;
+    final draft = chat.draft;
+    final m = _store.send(_id, text,
+        type: type,
+        seed: seed,
+        duration: duration,
+        options: options,
+        media: media,
+        fileName: fileName,
+        fileSize: fileSize,
+        senderId: sideOf(_store, chat),
+        replyToId: _replyTo);
     // send() clears the stored draft, but the typed text is still in the field.
-    _store.chat(_id)!.draft = draft;
+    chat.draft = draft;
     setState(() => _replyTo = null);
-    _toBottom();
+    _reveal(m);
   }
 
   Future<void> _attach() async {
@@ -176,8 +221,146 @@ class _ChatScreenState extends State<ChatScreen> {
     final items = await showAttachSheet(context);
     if (items == null || !mounted) return;
     for (final a in items) {
-      _sendOther(a.type, text: a.text, seed: a.seed, options: a.options);
+      _sendOther(a.type,
+          text: a.text,
+          seed: a.seed,
+          duration: a.duration,
+          options: a.options,
+          media: a.media,
+          fileName: a.fileName,
+          fileSize: a.fileSize);
     }
+  }
+
+  // Simulator
+
+  Future<void> _switchSide() async {
+    final c = _store.chat(_id)!;
+    final others = _store.othersIn(c);
+    final current = sideOf(_store, c);
+    String? next;
+    if (c.kind == ChatKind.private) {
+      next = current == null ? others.first.id : null;
+    } else {
+      final picked = await pickSide(context, c, current: current);
+      if (picked == null || !mounted) return;
+      next = picked.isEmpty ? null : picked;
+    }
+    c.asSenderId = next;
+    _store.saveChat(c);
+  }
+
+  Future<void> _setTime() async {
+    final c = _store.chat(_id)!;
+    final picked = await pickDateTime(context, c.timeCursor ?? _store.clock());
+    if (picked == null || !mounted) return;
+    c.timeCursor = picked;
+    _store.saveChat(c);
+  }
+
+  void _resetTime() {
+    final c = _store.chat(_id)!..timeCursor = null;
+    _store.saveChat(c);
+  }
+
+  Future<void> _insertNotice() async {
+    final c = _store.chat(_id)!;
+    final side = sideOf(_store, c) ?? _store.othersIn(c).firstOrNull?.id;
+    final text = await askNotice(context, _store.contact(side)?.name ?? c.title);
+    if (text == null || !mounted) return;
+    final draft = c.draft;
+    // A status given up front keeps it from being "delivered" or answered.
+    final m = _store.send(_id, text, type: MessageType.service, status: MessageStatus.read);
+    c.draft = draft;
+    _store.updateMessage(_id, m.id, (m) => m.outgoing = false);
+    _reveal(m);
+  }
+
+  Future<void> _simulator() async {
+    _focus.unfocus();
+    final choice = await showSimSheet(context, _id);
+    if (choice == null || !mounted) return;
+    switch (choice.action) {
+      case SimAction.play:
+        _startReplay(choice.speed);
+      case SimAction.time:
+        await _setTime();
+      case SimAction.notice:
+        await _insertNotice();
+      case SimAction.markRead:
+        _store.markSeenByPeer(_id);
+    }
+  }
+
+  // Playback
+
+  void _startReplay(double speed) {
+    _focus.unfocus();
+    _cancelHeader();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() {
+      _replay = [..._store.chat(_id)!.messages];
+      _shown = 0;
+      _speed = speed;
+      _showDown = false;
+    });
+    _queue();
+  }
+
+  void _stopReplay() {
+    _replayTimer?.cancel();
+    setState(() {
+      _replay = null;
+      _replayActing = false;
+    });
+  }
+
+  Duration _scaled(int ms) => Duration(milliseconds: (ms / _speed).round());
+
+  /// How long the other side appears busy, or the pause before our own reply.
+  int _delayFor(Message m) => (600 + m.text.length * 45 + m.duration * 60).clamp(800, 4500);
+
+  void _queue() {
+    _replayTimer?.cancel();
+    final all = _replay!;
+    if (_shown >= all.length) {
+      _replayTimer = Timer(_scaled(1500), _stopReplay);
+      return;
+    }
+    final next = all[_shown];
+    final acting = !next.outgoing &&
+        next.type != MessageType.service &&
+        _store.chat(_id)?.kind != ChatKind.channel;
+    _replayTimer = Timer(_scaled(_shown == 0 ? 400 : 500), () {
+      setState(() => _replayActing = acting);
+      _replayTimer = Timer(_scaled(next.type == MessageType.service ? 300 : _delayFor(next)), _step);
+    });
+  }
+
+  void _step() {
+    setState(() {
+      _shown++;
+      _replayActing = false;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _queue();
+  }
+
+  /// Tapping during playback shows the next message now.
+  void _skip() {
+    if (_replay != null && _shown < _replay!.length) _step();
+  }
+
+  ActivityKind? get _replayKind {
+    if (!_replayActing) return null;
+    return switch (_replay![_shown].type) {
+      MessageType.voice => ActivityKind.recordingVoice,
+      MessageType.photo => ActivityKind.sendingPhoto,
+      MessageType.video => ActivityKind.sendingVideo,
+      MessageType.file || MessageType.audio => ActivityKind.sendingFile,
+      MessageType.sticker => ActivityKind.choosingSticker,
+      _ => ActivityKind.typing,
+    };
   }
 
   // Message actions
@@ -218,9 +401,13 @@ class _ChatScreenState extends State<ChatScreen> {
     if (target == null || !context.mounted) return;
     for (final m in messages) {
       _store.send(target.id, m.text,
+          senderId: sideOf(_store, target),
           type: m.type,
           seed: m.seed,
           duration: m.duration,
+          media: m.media,
+          fileName: m.fileName,
+          fileSize: m.fileSize,
           options: m.type == MessageType.poll ? [...m.options] : null,
           forwardedFrom: m.forwardedFrom ??
               (m.outgoing ? _store.me.name : m.senderName ?? source.title));
@@ -248,10 +435,10 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!service && writable) (MessageAction.reply, Icons.reply, 'Reply'),
       if (!service) (MessageAction.copy, Icons.copy, 'Copy'),
       if (writable &&
-          m.outgoing &&
           m.forwardedFrom == null &&
-          (m.type == MessageType.text || m.type == MessageType.photo))
+          (m.type == MessageType.text || m.type == MessageType.photo || m.type == MessageType.video))
         (MessageAction.edit, Icons.edit_outlined, 'Edit'),
+      (MessageAction.customize, Icons.tune, 'Customize'),
       if (!service && writable)
         (MessageAction.pin, Icons.push_pin_outlined, m.pinned ? 'Unpin' : 'Pin'),
       if (!service) (MessageAction.forward, Icons.shortcut, 'Forward'),
@@ -267,6 +454,10 @@ class _ChatScreenState extends State<ChatScreen> {
         await _copy([m]);
       case MessageAction.edit:
         _startEdit(m);
+      case MessageAction.customize:
+        _focus.unfocus();
+        if (_editing != null) _cancelHeader();
+        await push(context, MessageEditor(chatId: _id, messageId: m.id));
       case MessageAction.pin:
         _store.togglePinMessage(_id, m.id);
       case MessageAction.forward:
@@ -290,14 +481,17 @@ class _ChatScreenState extends State<ChatScreen> {
   // Header
 
   String _subtitle(Chat c) {
-    if (_store.typing.contains(c.id)) return 'typing…';
+    final activity = _replay != null
+        ? (_replayKind == null ? null : '${_replayKind!.label}…')
+        : _store.activityLabel(c.id);
+    if (activity != null) return activity;
     switch (c.kind) {
       case ChatKind.private:
         if (_store.blocked.contains(c.contactId)) return 'last seen a long time ago';
-        final contact = _store.contact(c.contactId);
-        return contact?.online ?? false ? 'online' : lastSeen(contact?.lastSeen, _store.clock());
+        return presenceText(_store.contact(c.contactId), _store.clock());
       case ChatKind.group:
-        return '${c.memberCount} member${c.memberCount == 1 ? '' : 's'}';
+        final online = c.onlineCount > 0 ? ', ${c.onlineCount} online' : '';
+        return '${c.memberCount} member${c.memberCount == 1 ? '' : 's'}$online';
       case ChatKind.channel:
         return '${compactCount(c.memberCount)} subscriber${c.memberCount == 1 ? '' : 's'}';
       case ChatKind.bot:
@@ -354,7 +548,9 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     }
     final subtitle = _subtitle(c);
-    final highlighted = subtitle == 'online' || subtitle == 'typing…';
+    final highlighted = subtitle == 'online' || subtitle.endsWith('…');
+    final secretColor = isDark(context) ? const Color(0xFF6FD06F) : const Color(0xFF2E9A3A);
+    final hidden = _store.toggle(controlsHiddenKey(c.id), fallback: false);
     final saved = c.kind == ChatKind.saved;
     return AppBar(
       titleSpacing: 0,
@@ -372,11 +568,18 @@ class _ChatScreenState extends State<ChatScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
+                if (c.secret) ...[
+                  Icon(Icons.lock, size: 16, color: secretColor, semanticLabel: 'Secret chat'),
+                  const SizedBox(width: 3),
+                ],
                 Flexible(
                   child: Text(c.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w500,
+                          color: c.secret ? secretColor : null)),
                 ),
                 if (c.verified) ...[
                   const SizedBox(width: 4),
@@ -398,7 +601,23 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ]),
       ),
-      actions: [
+      actions: _replay != null
+          ? [
+              TextButton(
+                onPressed: () {
+                  final i = playbackSpeeds.indexOf(_speed);
+                  setState(() => _speed = playbackSpeeds[(i + 1) % playbackSpeeds.length]);
+                  _queue();
+                  setState(() => _replayActing = false);
+                },
+                child: Text('${_speed == _speed.round() ? _speed.round() : _speed}x'),
+              ),
+              IconButton(
+                  tooltip: 'Stop playback',
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  onPressed: _stopReplay),
+            ]
+          : [
         if (c.kind == ChatKind.private && c.contactId != null && !_store.blocked.contains(c.contactId))
           IconButton(
               tooltip: 'Call',
@@ -408,6 +627,8 @@ class _ChatScreenState extends State<ChatScreen> {
           tooltip: 'More options',
           onSelected: (v) => _overflow(v, c),
           itemBuilder: (_) => [
+            if (hidden) _menuItem('show', Icons.visibility_outlined, 'Show simulator controls'),
+            _menuItem('sim', Icons.theater_comedy_outlined, 'Simulator'),
             _menuItem('search', Icons.search, 'Search'),
             if (!saved)
               _menuItem('mute', c.muted ? Icons.volume_up_outlined : Icons.volume_off_outlined,
@@ -432,6 +653,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _overflow(String value, Chat c) async {
     switch (value) {
+      case 'sim':
+        await _simulator();
+      case 'show':
+        _store.setToggle(controlsHiddenKey(_id), false);
       case 'search':
         _focus.unfocus();
         setState(() => _searching = true);
@@ -523,8 +748,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // Body pieces
 
-  Widget _pinnedBar(Chat c) {
-    final pins = c.messages.where((m) => m.pinned).toList().reversed.toList();
+  Widget _pinnedBar(Chat c, List<Message> visible) {
+    final pins = visible.where((m) => m.pinned).toList().reversed.toList();
     if (pins.isEmpty) return const SizedBox.shrink();
     final i = _pin % pins.length;
     final m = pins[i];
@@ -605,14 +830,15 @@ class _ChatScreenState extends State<ChatScreen> {
       a.type != MessageType.service &&
       b.type != MessageType.service &&
       a.outgoing == b.outgoing &&
-      a.senderName == b.senderName &&
+      // Only groups have more than one person on the incoming side.
+      (_store.chat(_id)?.kind != ChatKind.group || a.senderName == b.senderName) &&
       DateUtils.isSameDay(a.time, b.time) &&
       b.time.difference(a.time).inMinutes.abs() < 10;
 
-  Widget _row(Chat c, int index, double width) {
-    final m = c.messages[index];
-    final older = index > 0 ? c.messages[index - 1] : null;
-    final newer = index + 1 < c.messages.length ? c.messages[index + 1] : null;
+  Widget _row(Chat c, List<Message> messages, int index, double width) {
+    final m = messages[index];
+    final older = index > 0 ? messages[index - 1] : null;
+    final newer = index + 1 < messages.length ? messages[index + 1] : null;
     final joinedAbove = older != null && _sameGroup(older, m);
     final last = newer == null || !_sameGroup(m, newer);
     final newDay = older == null || !DateUtils.isSameDay(older.time, m.time);
@@ -643,6 +869,12 @@ class _ChatScreenState extends State<ChatScreen> {
           },
           openContact: _openContact,
           jumpTo: _jumpTo,
+          openVideo: (v) {
+            final file = Media.resolve(v.media);
+            if (file == null) return toast(context, 'This video is missing from the device');
+            _focus.unfocus();
+            push(context, VideoScreen(file: file, title: authorName(c, v)));
+          },
           react: (m, e) => _store.react(_id, m.id, e),
           vote: (m, i) => _store.vote(_id, m.id, i),
         ),
@@ -659,7 +891,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: last && m.senderName != null
                     ? Align(
                         alignment: Alignment.centerLeft,
-                        child: Avatar(id: m.senderName!, name: m.senderName!, size: 38))
+                        child: Avatar(
+                            // By id when that finds a chosen picture.
+                            id: _store.contact(m.senderId)?.photo != null ? m.senderId! : m.senderName!,
+                            name: m.senderName!,
+                            size: 38))
                     : null,
               ),
             bubble,
@@ -680,7 +916,7 @@ class _ChatScreenState extends State<ChatScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (newDay) _pill(dayLabel(m.time, _store.clock())),
-        if (m.id == _unreadFrom)
+        if (m.id == _unreadFrom && _replay == null)
           Container(
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -782,6 +1018,23 @@ class _ChatScreenState extends State<ChatScreen> {
       );
 
   Widget _bottom(Chat c) {
+    // The composer stays on screen for recordings, but does nothing.
+    if (_replay != null && canPost(c)) {
+      return IgnorePointer(
+        child: Composer(
+          controller: _blank,
+          focusNode: _focus,
+          editing: false,
+          header: null,
+          onCancelHeader: () {},
+          onSend: () {},
+          onAttach: () {},
+          onVoice: (_, _) {},
+          onSticker: (_) {},
+        ),
+      );
+    }
+    if (_replay != null) return const SizedBox.shrink();
     if (_selected.isNotEmpty) {
       final picked = c.messages.where((m) => _selected.contains(m.id)).toList();
       final single = picked.length == 1 && picked.first.type != MessageType.service;
@@ -806,7 +1059,13 @@ class _ChatScreenState extends State<ChatScreen> {
       return _bottomButton('START', () => _sendOther(MessageType.text, text: '/start'));
     }
     final target = c.messages.where((m) => m.id == (_editing ?? _replyTo)).firstOrNull;
+    final hidden = _store.toggle(controlsHiddenKey(c.id), fallback: false);
     return Composer(
+      above: hidden
+          ? null
+          : SimBar(chat: c, onSide: _switchSide, onTime: _setTime, onResetTime: _resetTime),
+      onSticker: (i) => _sendOther(MessageType.sticker, text: stickers[i].$1, seed: i),
+      onLongSend: hidden ? () => _store.setToggle(controlsHiddenKey(_id), false) : null,
       controller: _input,
       focusNode: _focus,
       editing: _editing != null,
@@ -818,7 +1077,11 @@ class _ChatScreenState extends State<ChatScreen> {
       onCancelHeader: _cancelHeader,
       onSend: _send,
       onAttach: _attach,
-      onVoice: (s) => _sendOther(MessageType.voice, duration: s, seed: s * 7 + c.messages.length),
+      onVoice: (s, media) => _sendOther(MessageType.voice,
+          duration: s,
+          seed: s * 7 + c.messages.length,
+          media: media,
+          fileSize: Media.resolve(media)?.lengthSync() ?? 0),
     );
   }
 
@@ -846,13 +1109,18 @@ class _ChatScreenState extends State<ChatScreen> {
       _lastId = c.last?.id;
     }
     _selected.retainAll(c.messages.map((m) => m.id));
-    final typing = _store.typing.contains(c.id);
+    final messages = _replay?.sublist(0, _shown) ?? c.messages;
+    final typing = _replay != null
+        ? _replayKind == ActivityKind.typing
+        : _store.activities[c.id]?.kind == ActivityKind.typing;
 
     return PopScope(
-      canPop: _selected.isEmpty && !_searching,
+      canPop: _selected.isEmpty && !_searching && _replay == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_selected.isNotEmpty) {
+        if (_replay != null) {
+          _stopReplay();
+        } else if (_selected.isNotEmpty) {
           setState(_selected.clear);
         } else if (_searching) {
           _closeSearch();
@@ -862,12 +1130,12 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Scaffold(
           appBar: _appBar(c),
           body: Stack(children: [
-            const Positioned.fill(child: Wallpaper()),
+            Positioned.fill(child: Wallpaper(color: c.wallpaper)),
             Column(children: [
-              _pinnedBar(c),
+              _pinnedBar(c, messages),
               Expanded(
                 child: Stack(children: [
-                  if (c.messages.isEmpty && !typing)
+                  if (messages.isEmpty && !typing && _replay == null)
                     _empty(c)
                   else
                     LayoutBuilder(
@@ -878,16 +1146,25 @@ class _ChatScreenState extends State<ChatScreen> {
                           reverse: true,
                           // A short history sits at the bottom, above the composer.
                           padding: const EdgeInsets.only(top: 4, bottom: 2),
-                          itemCount: c.messages.length + (typing ? 1 : 0),
+                          itemCount: messages.length + (typing ? 1 : 0),
                           itemBuilder: (_, i) {
                             if (typing && i == 0) return const TypingBubble();
-                            final index = c.messages.length - 1 - i + (typing ? 1 : 0);
-                            return _row(c, index, box.maxWidth);
+                            final index = messages.length - 1 - i + (typing ? 1 : 0);
+                            final row = _row(c, messages, index, box.maxWidth);
+                            return _replay == null ? row : IgnorePointer(child: row);
                           },
                         ),
                       ),
                     ),
-                  if (_showDown)
+                  if (_replay != null)
+                    Positioned.fill(
+                      child: GestureDetector(
+                        key: const ValueKey('replay-skip'),
+                        behavior: HitTestBehavior.translucent,
+                        onTap: _skip,
+                      ),
+                    ),
+                  if (_showDown && _replay == null)
                     Positioned(
                       right: 8,
                       bottom: 6,

@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import 'chat_common.dart';
+import 'devices.dart';
+import 'media_widgets.dart';
 import 'painters.dart';
+import 'stickers.dart';
 
 /// Actions a bubble's content can trigger.
 class BubbleActions {
@@ -18,8 +22,9 @@ class BubbleActions {
     required this.jumpTo,
     required this.react,
     required this.vote,
+    required this.openVideo,
   });
-  final ValueChanged<Message> openPhoto, openContact;
+  final ValueChanged<Message> openPhoto, openContact, openVideo;
   final ValueChanged<String> jumpTo;
   final void Function(Message, String) react;
   final void Function(Message, int) vote;
@@ -42,7 +47,9 @@ class MessageBubble extends StatelessWidget {
   final double maxWidth;
 
   bool get _isMedia =>
-      message.type == MessageType.photo || message.type == MessageType.location;
+      message.type == MessageType.photo ||
+      message.type == MessageType.location ||
+      message.type == MessageType.video;
 
   /// Media without any surrounding text gets an overlaid time pill and no tail.
   bool get _bareMedia =>
@@ -97,28 +104,74 @@ class MessageBubble extends StatelessWidget {
     ];
 
     final hasReactions = m.reactions.isNotEmpty;
+    final reactions = [
+      for (final r in m.reactions.entries)
+        _ReactionChip(
+            emoji: r.key,
+            count: r.value,
+            mine: m.myReaction == r.key,
+            outgoing: out,
+            onTap: () => actions.react(m, r.key)),
+    ];
+    // Stickers float on the wallpaper without a bubble.
+    if (m.type == MessageType.sticker) {
+      return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            if (header.isNotEmpty)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                      color: out ? context.tg.bubbleOut : context.tg.bubbleIn,
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: IntrinsicWidth(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start, children: header)),
+                  ),
+                ),
+              ),
+            StickerArt(m.seed),
+            if (hasReactions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Wrap(spacing: 4, runSpacing: 4, children: reactions),
+              ),
+            _Meta(chat: chat, message: m, overMedia: true),
+          ]);
+    }
     // Where the time goes when the content cannot flow around it.
     Widget metaRow() => pad(Align(alignment: Alignment.centerRight, child: meta));
 
     final body = <Widget>[...header];
     switch (m.type) {
-      case MessageType.photo || MessageType.location:
-        final isPhoto = m.type == MessageType.photo;
+      case MessageType.photo || MessageType.location || MessageType.video:
         final width = maxWidth.clamp(0, 270).toDouble();
-        final aspect = isPhoto ? PhotoArt.aspectFor(m.seed) : 1.8;
+        final aspect = switch (m.type) {
+          MessageType.photo => photoAspect(m),
+          MessageType.video => 4 / 3,
+          _ => 1.8,
+        };
         Widget media = SizedBox(
           width: width,
           height: (width / aspect).clamp(120, 330),
           child: GestureDetector(
             key: ValueKey('media-${m.id}'),
-            onTap: isPhoto
-                ? () => actions.openPhoto(m)
-                : () => toast(context, 'Simulated location: no map service is connected'),
+            onTap: switch (m.type) {
+              MessageType.photo => () => actions.openPhoto(m),
+              MessageType.video => () => actions.openVideo(m),
+              _ => () => toast(context, 'Simulated location: no map service is connected'),
+            },
             child: ClipRRect(
               borderRadius: BorderRadius.circular(15),
-              child: isPhoto
-                  ? Hero(tag: 'photo-${m.id}', child: PhotoArt(seed: m.seed))
-                  : const MapArt(),
+              child: switch (m.type) {
+                MessageType.photo => Hero(tag: 'photo-${m.id}', child: MessagePhoto(m)),
+                MessageType.video => VideoThumb(m),
+                _ => const MapArt(),
+              },
             ),
           ),
         );
@@ -134,6 +187,8 @@ class MessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(top: 5),
             child: _FlowText(m.text, size: size, color: textColor, meta: hasReactions ? null : meta),
           )));
+        } else if (!_bareMedia && !hasReactions) {
+          body.add(metaRow());
         }
       case MessageType.file:
         body.add(pad(_FileRow(message: m, accent: accent, textColor: textColor, size: size)));
@@ -155,8 +210,13 @@ class MessageBubble extends StatelessWidget {
             width: maxWidth.clamp(0, 280).toDouble() - 18,
             onVote: (i) => actions.vote(m, i))));
         if (!hasReactions) body.add(metaRow());
-      // Placeholders until each type has its own layout.
-      case MessageType.text || MessageType.service || MessageType.video || MessageType.sticker || MessageType.audio:
+      case MessageType.audio:
+        body.add(pad(_VoiceRow(key: ValueKey('audio-${m.id}'), message: m, accent: accent)));
+        if (m.text.isNotEmpty) {
+          body.add(pad(Text(m.text, style: TextStyle(fontSize: size, color: textColor))));
+        }
+        if (!hasReactions) body.add(metaRow());
+      case MessageType.text || MessageType.service || MessageType.sticker:
         body.add(pad(_FlowText(m.text, size: size, color: textColor, meta: hasReactions ? null : meta)));
     }
 
@@ -168,15 +228,7 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
           Flexible(
-            child: Wrap(spacing: 4, runSpacing: 4, children: [
-              for (final r in m.reactions.entries)
-                _ReactionChip(
-                    emoji: r.key,
-                    count: r.value,
-                    mine: m.myReaction == r.key,
-                    outgoing: out,
-                    onTap: () => actions.react(m, r.key)),
-            ]),
+            child: Wrap(spacing: 4, runSpacing: 4, children: reactions),
           ),
           const SizedBox(width: 8),
           meta,
@@ -269,7 +321,7 @@ class _Meta extends StatelessWidget {
           },
           key: ValueKey('status-${m.id}-${m.status.name}'),
           size: m.status == MessageStatus.sending ? 13 : 16,
-          color: ticks,
+          color: m.status == MessageStatus.failed ? context.tg.destructive : ticks,
         ),
       ],
     ]);
@@ -365,20 +417,29 @@ class _FileRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kb = 120 + message.text.length * 37;
-    final ext = message.text.contains('.') ? message.text.split('.').last.toUpperCase() : 'FILE';
+    final m = message;
+    // Sample files have no bytes; their size is made up from the name.
+    final length = m.media == null ? '${120 + m.text.length * 37} KB' : sizeLabel(m.fileSize);
+    final name = m.fileName ?? m.text;
+    final ext = name.contains('.') ? name.split('.').last.toUpperCase() : 'FILE';
     return InkWell(
-      onTap: () => toast(context, 'Simulated file: there is nothing to download'),
+      onTap: () => toast(
+          context,
+          m.media == null
+              ? 'Simulated file: there is nothing to download'
+              : Media.resolve(m.media) == null
+                  ? 'This file is missing from the device'
+                  : 'Stored in the app. Opening files is not supported.'),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         _disc(accent, Icon(Icons.insert_drive_file, color: _onAccent(context))),
         const SizedBox(width: 10),
         Flexible(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(message.text,
+            Text(m.text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: size, color: textColor, fontWeight: FontWeight.w500)),
-            Text('$kb KB · $ext', style: TextStyle(fontSize: 13, color: accent)),
+            Text('$length · $ext', style: TextStyle(fontSize: 13, color: accent)),
           ]),
         ),
       ]),
@@ -386,7 +447,8 @@ class _FileRow extends StatelessWidget {
   }
 }
 
-/// Voice message with simulated playback (no audio exists).
+/// Voice or audio message. Plays the attached file; without one the waveform
+/// advances silently.
 class _VoiceRow extends StatefulWidget {
   const _VoiceRow({super.key, required this.message, required this.accent});
   final Message message;
@@ -397,65 +459,137 @@ class _VoiceRow extends StatefulWidget {
 }
 
 class _VoiceRowState extends State<_VoiceRow> {
+  /// The row that is playing, so starting another one pauses it.
+  static _VoiceRowState? _active;
+
   Timer? _timer;
+  AudioHandle? _audio;
+  final List<StreamSubscription<Object?>> _listening = [];
+  bool _playing = false;
   double _progress = 0;
   int _speed = 1;
 
+  int get _total => widget.message.duration.clamp(1, 36000) * 1000;
+
   void _toggle() {
-    if (_timer != null) {
-      setState(() {
-        _timer!.cancel();
-        _timer = null;
-      });
-      return;
+    if (_playing) return _pause();
+    _active?._pause();
+    _active = this;
+    final file = Media.resolve(widget.message.media);
+    if (file != null) {
+      _playFile(file.path);
+    } else {
+      _simulate();
     }
-    if (_progress == 0) toast(context, 'Simulated playback: no audio');
-    final total = widget.message.duration.clamp(1, 3600) * 1000;
+  }
+
+  Future<void> _playFile(String path) async {
+    var audio = _audio;
+    final resume = audio != null && _progress > 0;
+    if (audio == null) {
+      audio = _audio = ChatDevices.instance.audio();
+      _listening.add(audio.position.listen((p) {
+        if (mounted) setState(() => _progress = (p.inMilliseconds / _total).clamp(0, 1));
+      }));
+      _listening.add(audio.completed.listen((_) {
+        if (mounted) {
+          setState(() {
+            _playing = false;
+            _progress = 0;
+          });
+        }
+      }));
+    }
+    setState(() => _playing = true);
+    try {
+      await (resume ? audio.resume() : audio.play(path, _speed.toDouble()));
+    } catch (e) {
+      debugPrint('Playback failed: $e');
+      if (!mounted) return;
+      setState(() => _playing = false);
+      toast(context, 'This audio cannot be played');
+    }
+  }
+
+  void _simulate() {
+    if (_progress == 0) {
+      toast(context,
+          widget.message.media == null ? 'Simulated playback: no audio' : 'Audio file is missing');
+    }
     setState(() {
+      _playing = true;
       _timer = Timer.periodic(const Duration(milliseconds: 200), (t) {
         setState(() {
-          _progress += 200 * _speed / total;
+          _progress += 200 * _speed / _total;
           if (_progress >= 1) {
             _progress = 0;
+            _playing = false;
             t.cancel();
-            _timer = null;
           }
         });
       });
     });
   }
 
+  void _pause() {
+    if (!_playing || !mounted) return;
+    _timer?.cancel();
+    _audio?.pause().ignore();
+    setState(() => _playing = false);
+  }
+
   @override
   void dispose() {
+    if (_active == this) _active = null;
     _timer?.cancel();
+    for (final s in _listening) {
+      s.cancel();
+    }
+    _audio?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final m = widget.message;
-    final playing = _timer != null;
-    final shown = playing || _progress > 0 ? (m.duration * _progress).floor() : m.duration;
+    final track = m.type == MessageType.audio;
+    final shown = _playing || _progress > 0 ? (m.duration * _progress).floor() : m.duration;
+    final small = TextStyle(fontSize: 13, color: widget.accent);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       GestureDetector(
+        key: ValueKey('play-${m.id}'),
         onTap: _toggle,
         child: _disc(widget.accent,
-            Icon(playing ? Icons.pause : Icons.play_arrow, color: _onAccent(context), size: 28)),
+            Icon(_playing ? Icons.pause : Icons.play_arrow, color: _onAccent(context), size: 28)),
       ),
       const SizedBox(width: 10),
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CustomPaint(
-          size: const Size(128, 20),
-          painter: WaveformPainter(
-              m.seed, _progress, widget.accent, widget.accent.withValues(alpha: 0.35)),
-        ),
-        const SizedBox(height: 4),
-        Text(durationLabel(shown), style: TextStyle(fontSize: 13, color: widget.accent)),
-      ]),
-      if (playing || _progress > 0)
+      Flexible(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (track)
+            Text(m.fileName ?? 'Audio',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 15, color: widget.accent, fontWeight: FontWeight.w500)),
+          CustomPaint(
+            size: const Size(128, 20),
+            painter: WaveformPainter(
+                m.seed, _progress, widget.accent, widget.accent.withValues(alpha: 0.35)),
+          ),
+          const SizedBox(height: 4),
+          Text(
+              track && m.fileSize > 0
+                  ? '${durationLabel(shown)} · ${sizeLabel(m.fileSize)}'
+                  : durationLabel(shown),
+              style: small),
+        ]),
+      ),
+      if (_playing || _progress > 0)
         TextButton(
           style: TextButton.styleFrom(minimumSize: const Size(36, 36), padding: EdgeInsets.zero),
-          onPressed: () => setState(() => _speed = _speed == 1 ? 2 : 1),
+          onPressed: () {
+            setState(() => _speed = _speed == 1 ? 2 : 1);
+            _audio?.setRate(_speed.toDouble()).ignore();
+          },
           child: Text('${_speed}X', style: TextStyle(color: widget.accent, fontSize: 12)),
         ),
     ]);

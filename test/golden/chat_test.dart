@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tg/data/media.dart';
 import 'package:tg/data/models.dart';
 import 'package:tg/data/store.dart';
 import 'package:tg/screens/chat/chat_screen.dart';
+import 'package:tg/screens/chat/devices.dart';
 import 'package:tg/screens/chat/photo_viewer.dart';
 
 import 'support.dart';
@@ -39,8 +41,31 @@ Future<void> tapAndSettle(WidgetTester tester, Finder f) async {
   await settle(tester);
 }
 
+/// A microphone that always works.
+class _Mic implements VoiceRecorder {
+  @override
+  Future<bool> start(String path) async {
+    File(path).writeAsBytesSync([0]);
+    return true;
+  }
+
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> cancel() async {}
+  @override
+  void dispose() {}
+}
+
+class _Devices extends PluginDevices {
+  @override
+  VoiceRecorder recorder() => _Mic();
+}
+
 void main() {
   setUpAll(() async {
+    await Media.init(Directory.systemTemp.createTempSync('chat_golden'));
+    ChatDevices.instance = _Devices();
     await loadFonts();
     final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
     if (emoji.existsSync()) {
@@ -323,7 +348,7 @@ void main() {
       s.react('g1', s.chat('g1')!.last!.id, '👍');
       s.send('g1', 'Count me in!', replyToId: s.chat('g1')!.last!.id);
       s.chat('g1')!.unread = 0;
-      s.typing.add('g1');
+      s.setActivity('g1', ActivityKind.typing, senderId: 'c3');
       await open(tester, 'g1', store: s, brightness: b);
       await snapshot('chat_group_${b.name}');
     });
@@ -375,5 +400,52 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await snapshot('chat_recording');
     await g.cancel();
+  });
+
+  for (final b in Brightness.values) {
+    testWidgets('golden simulator ${b.name}', (tester) async {
+      final s = testStore();
+      s.clearHistory('h1');
+      s.send('h1', '', type: MessageType.service, status: MessageStatus.read);
+      s.chat('h1')!.messages.single
+        ..text = 'Missed call from Alice Morgan'
+        ..outgoing = false;
+      s.send('h1', 'Did you get my parcel?', senderId: 'c1');
+      s.send('h1', '', type: MessageType.sticker, seed: 2, status: MessageStatus.read);
+      s.send('h1', '', type: MessageType.video, senderId: 'c1', media: 'v.mp4', duration: 12);
+      s.send('h1', '',
+          type: MessageType.audio, fileName: 'evening-song.mp3', fileSize: 3400000, duration: 184);
+      s.send('h1', 'Old pier', type: MessageType.location, senderId: 'c1');
+      s.send('h1', 'This one failed', status: MessageStatus.failed);
+      File('${Media.newFile('mp4').parent.path}/v.mp4').writeAsBytesSync([0]);
+      s.chat('h1')!
+        ..secret = true
+        ..asSenderId = 'c1'
+        ..timeCursor = DateTime(2026, 6, 10, 9, 5);
+      s.setActivity('h1', ActivityKind.recordingVoice, senderId: 'c1');
+      await open(tester, 'h1', store: s, brightness: b);
+      await snapshot('chat_sim_${b.name}');
+    });
+
+    testWidgets('golden simulator sheet ${b.name}', (tester) async {
+      await open(tester, 'g1', brightness: b);
+      await tapAndSettle(tester, find.byTooltip('More options'));
+      await tapAndSettle(tester, find.text('Simulator'));
+      await snapshot('chat_sim_sheet_${b.name}');
+    });
+  }
+
+  testWidgets('golden message editor', (tester) async {
+    await open(tester, 'h1');
+    await menuFor(tester, 'That is gorgeous');
+    await tapAndSettle(tester, find.text('Customize'));
+    await snapshot('chat_editor');
+  });
+
+  testWidgets('golden stickers', (tester) async {
+    await open(tester, 'h1');
+    await tapAndSettle(tester, find.byTooltip('Emoji'));
+    await tapAndSettle(tester, find.byTooltip('Stickers'));
+    await snapshot('chat_stickers');
   });
 }

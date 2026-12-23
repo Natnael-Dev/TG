@@ -6,6 +6,7 @@ import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import '../contacts/contact_widgets.dart';
+import 'call_editor.dart';
 import 'call_screen.dart';
 
 /// Local log of simulated calls.
@@ -28,6 +29,31 @@ class _CallsScreenState extends State<CallsScreen> {
     if (ok) store.clearCalls();
   }
 
+  void _edit(CallRecord r) => push(context, CallEditorScreen(record: r));
+
+  void _actions(CallRecord r) => showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SettingsRow(
+                icon: Icons.edit_outlined,
+                title: 'Edit call',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _edit(r);
+                }),
+            SettingsRow(
+                icon: Icons.delete_outline,
+                color: ctx.tg.destructive,
+                title: 'Delete call',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  context.store.deleteCall(r);
+                }),
+          ]),
+        ),
+      );
+
   Widget _row(CallRecord r) {
     final store = context.store;
     final contact = store.contact(r.contactId);
@@ -38,6 +64,7 @@ class _CallsScreenState extends State<CallsScreen> {
     final sameDay = time == clockTime(r.time);
     return InkWell(
       onTap: () => _call(r.contactId, r.video),
+      onLongPress: () => _actions(r),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
         child: Row(children: [
@@ -58,7 +85,9 @@ class _CallsScreenState extends State<CallsScreen> {
                     size: 15, color: r.missed ? context.tg.destructive : context.tg.check),
                 const SizedBox(width: 4),
                 Flexible(
-                  child: Text(sameDay ? '$direction, $time' : '$direction, $time at ${clockTime(r.time)}',
+                  child: Text(
+                      '${sameDay ? '$direction, $time' : '$direction, $time at ${clockTime(r.time)}'}'
+                      '${r.duration > 0 ? ' (${durationLabel(r.duration)})' : ''}',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 14, color: context.tg.secondaryText)),
                 ),
@@ -82,6 +111,14 @@ class _CallsScreenState extends State<CallsScreen> {
       appBar: AppBar(title: const Text('Calls'), actions: [
         if (context.store.calls.isNotEmpty)
           IconButton(tooltip: 'Clear call history', icon: const Icon(Icons.delete_sweep_outlined), onPressed: _clear),
+        PopupMenuButton<Widget>(
+          tooltip: 'Call simulator',
+          onSelected: (page) => push(context, page),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: CallEditorScreen(), child: Text('Add call record')),
+            PopupMenuItem(value: SimulateCallScreen(), child: Text('Simulate incoming call')),
+          ],
+        ),
       ]),
       floatingActionButton: FloatingActionButton(
         heroTag: null,

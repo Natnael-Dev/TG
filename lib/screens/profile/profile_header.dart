@@ -14,12 +14,13 @@ class ProfileHeader extends SliverPersistentHeaderDelegate {
     required this.topPadding,
     this.icon,
     this.verified = false,
+    this.premium = false,
     this.actions = const [],
   });
   final String id, name, subtitle;
   final double topPadding;
   final IconData? icon;
-  final bool verified;
+  final bool verified, premium;
   final List<Widget> actions;
 
   @override
@@ -62,6 +63,10 @@ class ProfileHeader extends SliverPersistentHeaderDelegate {
                         textScaler: TextScaler.noScaling,
                         style: TextStyle(fontSize: lerpDouble(22, 18, t), fontWeight: FontWeight.w500, color: c.actionBarText)),
                   ),
+                  if (premium)
+                    Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Icon(Icons.star_rounded, size: 19, color: c.accent, semanticLabel: 'Premium')),
                   if (verified) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.verified, size: 18, color: c.accent)),
                 ]),
               ),

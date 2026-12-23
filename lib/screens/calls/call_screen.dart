@@ -9,14 +9,16 @@ import '../../widgets/format.dart';
 
 /// Simulated call UI; no audio or video is transmitted.
 ///
-/// The fake peer answers after [ringing]. Leaving by any route ends the call
-/// and writes one [CallRecord].
+/// The fake peer answers after [ringing]. With [incoming] the local user
+/// accepts or declines, and the call is missed after [unanswered]. Leaving by
+/// any route ends the call and writes one [CallRecord].
 class CallScreen extends StatefulWidget {
-  const CallScreen({super.key, required this.contactId, this.video = false});
+  const CallScreen({super.key, required this.contactId, this.video = false, this.incoming = false});
   final String contactId;
-  final bool video;
+  final bool video, incoming;
 
   static const ringing = Duration(seconds: 3);
+  static const unanswered = Duration(seconds: 30);
 
   @override
   State<CallScreen> createState() => _CallScreenState();
@@ -31,10 +33,15 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void initState() {
     super.initState();
-    _answer = Timer(CallScreen.ringing, () {
-      setState(() => _connected = true);
-      _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => _seconds++));
-    });
+    _answer = widget.incoming
+        ? Timer(CallScreen.unanswered, _end)
+        : Timer(CallScreen.ringing, _connect);
+  }
+
+  void _connect() {
+    _answer?.cancel();
+    setState(() => _connected = true);
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => _seconds++));
   }
 
   @override
@@ -50,10 +57,19 @@ class _CallScreenState extends State<CallScreen> {
     _answer?.cancel();
     _tick?.cancel();
     final store = context.store;
-    store.addCall(
-      CallRecord(contactId: widget.contactId, time: store.clock(), outgoing: true, video: widget.video),
-    );
-    Navigator.of(context).pop();
+    if (store.contact(widget.contactId) != null) {
+      store.addCall(CallRecord(
+          contactId: widget.contactId,
+          time: store.clock(),
+          outgoing: !widget.incoming,
+          missed: widget.incoming && !_connected,
+          video: widget.video,
+          duration: _seconds));
+    }
+    // Only ever this route: something may have been pushed on top of it.
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context)!;
+    route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
   }
 
   Widget _control(IconData icon, String label, VoidCallback onTap, {bool active = false, Color? color}) =>
@@ -148,7 +164,11 @@ class _CallScreenState extends State<CallScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          _connected ? durationLabel(_seconds) : 'Ringing…',
+                          _connected
+                              ? durationLabel(_seconds)
+                              : widget.incoming
+                                  ? 'Incoming ${widget.video ? 'video ' : ''}call…'
+                                  : 'Ringing…',
                           style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 16),
                         ),
                         if (_video) ...[
@@ -159,6 +179,16 @@ class _CallScreenState extends State<CallScreen> {
                           ),
                         ],
                         const Spacer(flex: 2),
+                        if (widget.incoming && !_connected)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              _control(Icons.call_end, 'Decline', _end, color: const Color(0xFFE8484C)),
+                              _control(widget.video ? Icons.videocam : Icons.call, 'Accept', _connect,
+                                  color: const Color(0xFF3FAE62)),
+                            ],
+                          )
+                        else
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
