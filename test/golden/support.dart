@@ -20,6 +20,11 @@ Future<void> loadFonts() async {
         .readAsBytes()
         .then((b) => ByteData.sublistView(b)));
   await icons.load();
+  // Present on the development image; goldens differ on machines without it.
+  final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (emoji.existsSync()) {
+    await (FontLoader('TgEmoji')..addFont(emoji.readAsBytes().then((b) => ByteData.sublistView(b)))).load();
+  }
 }
 
 AppStore testStore() => AppStore(clock: () => fixedNow, simulate: false)..signedIn = true;
