@@ -26,7 +26,21 @@ jobs:
       - run: flutter analyze
       # Golden images are rendered and reviewed on the development Linux image.
       - run: flutter test test/unit
-      - run: flutter build apk --release
+      # Keep one signing key across builds, so a new APK installs over the old
+      # one and keeps its data. If GitHub evicts this cache (unused for 7
+      # days), the key changes and the app must be reinstalled.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+      - name: Create signing key if none is cached
+        run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -v \
+            -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+      - run: flutter build apk --release --build-number ${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
           name: tg-apk
