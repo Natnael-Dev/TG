@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import '../theme/tg_theme.dart';
 
 const _avatarGradients = [
-  [Color(0xFFFF885E), Color(0xFFFF516A)],
-  [Color(0xFFFFCD6A), Color(0xFFFFA85C)],
-  [Color(0xFF82B1FF), Color(0xFF665FFF)],
-  [Color(0xFFA0DE7E), Color(0xFF54CB68)],
-  [Color(0xFF53EDD6), Color(0xFF28C9B7)],
-  [Color(0xFF72D5FD), Color(0xFF2A9EF1)],
-  [Color(0xFFE0A2F3), Color(0xFFD669ED)],
+  [Color(0xFFFF845E), Color(0xFFD45246)],
+  [Color(0xFFFEBB5B), Color(0xFFF68136)],
+  [Color(0xFFB694F9), Color(0xFF6C61DF)],
+  [Color(0xFF9AD164), Color(0xFF46BA43)],
+  [Color(0xFF5BCBE3), Color(0xFF359AD4)],
+  [Color(0xFF5CAFFA), Color(0xFF408ACF)],
+  [Color(0xFFFF8AAC), Color(0xFFD95574)],
 ];
 
 List<Color> avatarColors(String id) =>

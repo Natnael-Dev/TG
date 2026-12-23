@@ -32,3 +32,8 @@ linter:
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options
+
+analyzer:
+  errors:
+    # Flutter 3.50 deprecates bundled Material; see DECISIONS.md.
+    deprecated_member_use: ignore
