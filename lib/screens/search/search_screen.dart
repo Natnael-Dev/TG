@@ -180,7 +180,11 @@ class _SearchScreenState extends State<SearchScreen> {
   String _snippet(String text, String q) {
     final flat = text.replaceAll('\n', ' ');
     final i = flat.toLowerCase().indexOf(q);
-    return i > 24 ? '…${flat.substring(i - 16)}' : flat;
+    if (i <= 24) return flat;
+    var start = i - 16;
+    // Never cut an emoji in half: half of one is not valid text.
+    if (flat.codeUnitAt(start) & 0xFC00 == 0xDC00) start++;
+    return '…${flat.substring(start)}';
   }
 
   @override

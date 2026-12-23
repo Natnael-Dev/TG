@@ -62,6 +62,7 @@ class _StoryComposerState extends State<StoryComposer> {
                       if (Media.resolve(_photo) case final file?)
                         Positioned.fill(
                           child: Image.file(file,
+                              cacheWidth: 1440,
                               fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox()),
                         ),
                       Center(

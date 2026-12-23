@@ -226,6 +226,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                     child: ColoredBox(
                       color: Colors.black,
                       child: Image.file(file,
+                          cacheWidth: 1440,
                           fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox()),
                     ),
                   ),
@@ -343,6 +344,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
 
   Widget _replyBar() {
     final typed = _reply.text.trim().isNotEmpty;
+    final liked = context.store.toggle(_story.likeKey, fallback: false);
     final border = OutlineInputBorder(
         borderRadius: BorderRadius.circular(22),
         borderSide: const BorderSide(color: Colors.white24));
@@ -384,15 +386,17 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
         else
           IconButton(
             key: const Key('story-like'),
-            tooltip: _story.liked ? 'Remove like' : 'Like',
-            onPressed: () => setState(() => _story.liked = !_story.liked),
+            tooltip: liked ? 'Remove like' : 'Like',
+            onPressed: () => liked
+                ? context.store.removeToggle(_story.likeKey)
+                : context.store.setToggle(_story.likeKey, true),
             icon: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
               child: Icon(
-                _story.liked ? Icons.favorite : Icons.favorite_border,
-                key: ValueKey(_story.liked),
-                color: _story.liked ? const Color(0xFFFF4D67) : Colors.white,
+                liked ? Icons.favorite : Icons.favorite_border,
+                key: ValueKey(liked),
+                color: liked ? const Color(0xFFFF4D67) : Colors.white,
                 size: 28,
               ),
             ),

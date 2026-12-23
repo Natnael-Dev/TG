@@ -218,7 +218,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _attach() async {
     _focus.unfocus();
-    final items = await showAttachSheet(context);
+    final items = await showAttachSheet(context, _id);
     if (items == null || !mounted) return;
     for (final a in items) {
       _sendOther(a.type,

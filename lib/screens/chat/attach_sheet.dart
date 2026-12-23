@@ -10,6 +10,7 @@ import '../../widgets/common.dart';
 import 'chat_common.dart';
 import 'devices.dart';
 import 'painters.dart';
+import 'sim.dart' show sideOf;
 
 /// One message to be sent as the result of the attachment sheet.
 typedef Attachment = ({
@@ -23,7 +24,7 @@ typedef Attachment = ({
   int fileSize,
 });
 
-Future<List<Attachment>?> showAttachSheet(BuildContext context) {
+Future<List<Attachment>?> showAttachSheet(BuildContext context, String chatId) {
   final messenger = ScaffoldMessenger.of(context);
   return showModalBottomSheet<List<Attachment>>(
     context: context,
@@ -34,6 +35,7 @@ Future<List<Attachment>?> showAttachSheet(BuildContext context) {
         heightFactor: 0.72,
         child: EmojiText(
             child: _AttachSheet(
+                chatId: chatId,
                 onError: (text) => messenger
                   ..hideCurrentSnackBar()
                   ..showSnackBar(
@@ -80,8 +82,41 @@ Future<Attachment> _import(Picked p, MessageType type) async {
       fileSize: await File(file.path).length());
 }
 
+// Android may destroy the app while the camera or gallery is in front. What was
+// being picked, and for which chat, is saved so that it still arrives.
+const _pendingPick = 'pendingPick:';
+
+/// Sends what the system picker returned to a previous run of the app.
+Future<void> recoverLostPicks(AppStore store) async {
+  final keys = store.toggles.keys.where((k) => k.startsWith(_pendingPick)).toList();
+  if (keys.isEmpty) return;
+  final target = keys.last.substring(_pendingPick.length).split('|');
+  keys.forEach(store.removeToggle);
+  try {
+    final type = MessageType.values.byName(target.last);
+    for (final picked in await ChatDevices.instance.lostPicks()) {
+      final a = await _import(picked, type);
+      final chat = store.chat(target.first);
+      if (chat == null) return;
+      final draft = chat.draft;
+      store.send(chat.id, a.text,
+          type: a.type,
+          seed: a.seed,
+          duration: a.duration,
+          media: a.media,
+          fileName: a.fileName,
+          fileSize: a.fileSize,
+          senderId: sideOf(store, chat));
+      chat.draft = draft;
+    }
+  } catch (e) {
+    debugPrint('Could not recover a picked file: $e');
+  }
+}
+
 class _AttachSheet extends StatefulWidget {
-  const _AttachSheet({required this.onError});
+  const _AttachSheet({required this.chatId, required this.onError});
+  final String chatId;
   final ValueChanged<String> onError;
 
   @override
@@ -111,14 +146,38 @@ class _AttachSheetState extends State<_AttachSheet> {
     super.dispose();
   }
 
-  void _done(List<Attachment> items) => Navigator.pop(context, items);
+  void _done(List<Attachment> items) => _close(items);
+
+  /// Closes this sheet only. A picker hides the app, so by the time it answers
+  /// the passcode lock may be on top; a plain pop() would remove that instead.
+  void _close([List<Attachment>? items]) {
+    final route = ModalRoute.of(context)!;
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop(items);
+    } else if (route.isActive) {
+      navigator.removeRoute(route, items);
+    }
+  }
 
   /// Runs a picker and sends what was chosen. Cancelling keeps the sheet open.
   Future<void> _pick(MessageType type, Future<List<Picked?>> Function() picker) async {
     if (_busy) return;
     setState(() => _busy = true);
+    final store = context.store;
+    // Only photos and videos come back after the app was destroyed.
+    final pending = type == MessageType.photo || type == MessageType.video
+        ? '$_pendingPick${widget.chatId}|${type.name}'
+        : null;
     try {
-      final items = [for (final p in await picker()) if (p != null) await _import(p, type)];
+      if (pending != null) store.setToggle(pending, true);
+      final List<Picked?> chosen;
+      try {
+        chosen = await picker();
+      } finally {
+        if (pending != null) store.removeToggle(pending);
+      }
+      final items = [for (final p in chosen) if (p != null) await _import(p, type)];
       if (!mounted) return;
       if (items.isEmpty) return setState(() => _busy = false);
       // A caption typed for the samples goes on the first picked photo too.
@@ -133,7 +192,7 @@ class _AttachSheetState extends State<_AttachSheet> {
       debugPrint('Attaching failed: $e');
       if (!mounted) return;
       widget.onError('Could not attach: check that access is allowed and the file exists');
-      Navigator.pop(context);
+      _close();
     }
   }
 

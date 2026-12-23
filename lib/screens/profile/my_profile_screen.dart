@@ -156,6 +156,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   void _save() {
     if (!_form.currentState!.validate()) return;
     final store = context.store;
+    final previousName = _person!.name;
     final p = _person!
       ..name = _name.text.trim()
       ..username = _username.text.trim()
@@ -172,7 +173,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         c.verified = _verified!;
       }
     }
-    store.saveContact(p);
+    store.saveContact(p, previousName: previousName);
     Navigator.pop(context);
   }
 

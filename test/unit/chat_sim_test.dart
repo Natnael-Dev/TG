@@ -106,12 +106,24 @@ class FakeDevices extends ChatDevices {
   Picked? photo, clip;
   bool fail = false;
 
+  /// The camera never answers, as when the process dies under it.
+  bool hang = false;
+  List<Picked> lost = [];
+
+  @override
+  Future<List<Picked>> lostPicks() async {
+    final l = lost;
+    lost = [];
+    return l;
+  }
+
   List<Picked> _check(List<Picked> l) => fail ? throw Exception('no access') : l;
 
   @override
   Future<List<Picked>> pickImages() async => _check(images);
   @override
-  Future<Picked?> takePhoto() async => _check([?photo]).firstOrNull;
+  Future<Picked?> takePhoto() async =>
+      hang ? Completer<Picked?>().future : _check([?photo]).firstOrNull;
   @override
   Future<Picked?> pickVideo({required bool camera}) async => _check([?clip]).firstOrNull;
   @override

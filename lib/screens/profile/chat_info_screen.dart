@@ -215,7 +215,12 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     final ids = {for (final p in people) p.id};
     final names = <String>{
       for (final m in chat.messages)
-        if (!m.outgoing && m.senderName != null && !ids.contains(m.senderId) && !people.any((p) => p.name == m.senderName))
+        if (!m.outgoing &&
+            m.senderName != null &&
+            // Deleted contacts are no longer members.
+            (m.senderId == null || store.contact(m.senderId) != null) &&
+            !ids.contains(m.senderId) &&
+            !people.any((p) => p.name == m.senderName))
           m.senderName!,
     };
     Widget member(String id, String name, String status, VoidCallback? onTap) => ListTile(

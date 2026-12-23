@@ -99,7 +99,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
                       aspectRatio: photoAspect(photos[i]),
                       child: Hero(
                           tag: 'photo-${photos[i].id}',
-                          child: MessagePhoto(photos[i], fit: BoxFit.contain)),
+                          child: MessagePhoto(photos[i], fit: BoxFit.contain, cacheWidth: 2048)),
                     ),
                   ),
                 ),

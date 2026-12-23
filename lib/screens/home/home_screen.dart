@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../calls/calls_screen.dart';
+import '../chat/attach_sheet.dart' show recoverLostPicks;
 import '../contacts/contacts_screen.dart';
 import '../settings/settings_screen.dart';
 import 'chat_list.dart';
@@ -21,6 +22,14 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<int> _built = {0};
   final _chatsScroll = ScrollController();
   final _contactsScroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) recoverLostPicks(context.store);
+    });
+  }
 
   @override
   void dispose() {

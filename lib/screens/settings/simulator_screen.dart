@@ -15,15 +15,17 @@ import 'settings_common.dart';
 String exportBackup(AppStore store) => jsonEncode({
       ...jsonDecode(store.exportJson()) as Map<String, dynamic>,
       'stories': storyKeys(store).toList(),
+      'likes': store.toggles.keys.where(isLikeKey).toList(),
     });
 
 /// Replaces everything with a backup; false, changing nothing, if it is not one.
 bool importBackup(AppStore store, String text) {
   if (!store.importJson(text)) return false;
-  final stories = (jsonDecode(text) as Map<String, dynamic>)['stories'];
+  final j = jsonDecode(text) as Map<String, dynamic>;
   removeStories(store);
-  if (stories is List) {
-    for (final key in stories.whereType<String>().where(isStoryKey)) {
+  for (final (list, wanted) in [(j['stories'], isStoryKey), (j['likes'], isLikeKey)]) {
+    if (list is! List) continue;
+    for (final key in list.whereType<String>().where(wanted)) {
       store.setToggle(key, true);
     }
   }

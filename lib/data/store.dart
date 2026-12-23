@@ -94,16 +94,22 @@ class AppStore extends ChangeNotifier {
       wallpaper = j['wallpaper'];
       seenStories.addAll(List<String>.from(j['seenStories'] ?? const []));
       toggles.addAll(Map<String, bool>.from(j['toggles']));
-      // Delivery timers do not survive a restart.
-      for (final m in chats.expand((c) => c.messages)) {
-        if (m.status == MessageStatus.sending && !m.manualStatus) {
-          m.status = MessageStatus.sent;
-        }
-      }
+      _settleSending();
     } catch (e) {
-      // Corrupt or outdated state: start over instead of failing to launch.
+      // Corrupt or outdated state: start over instead of failing to launch,
+      // keeping the text so that the next change does not destroy it.
       debugPrint('Discarding saved state: $e');
+      prefs?.setString('$_key.unreadable', raw);
       _seed();
+    }
+  }
+
+  /// Delivery timers do not survive a restart or a restored backup.
+  void _settleSending() {
+    for (final m in chats.expand((c) => c.messages)) {
+      if (m.status == MessageStatus.sending && !m.manualStatus) {
+        m.status = MessageStatus.sent;
+      }
     }
   }
 
@@ -422,10 +428,16 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Persists edits made directly to a contact and renames wherever they show.
-  void saveContact(Contact person) {
+  /// With [previousName], a duplicate chat that was given its own title keeps it.
+  void saveContact(Contact person, {String? previousName}) {
     if (!contacts.contains(person) && person.id != me.id) contacts.add(person);
+    final only = chats.where((c) => c.contactId == person.id).length == 1;
     for (final c in chats) {
-      if (c.contactId == person.id) {
+      if (c.contactId == person.id &&
+          (only ||
+              previousName == null ||
+              c.title == previousName ||
+              c.title == '$previousName (copy)')) {
         c.title = c.title.endsWith(' (copy)') ? '${person.name} (copy)' : person.name;
       }
       for (final m in c.messages) {
@@ -443,7 +455,10 @@ class AppStore extends ChangeNotifier {
     calls.removeWhere((c) => c.contactId == id);
     blocked.remove(id);
     for (final c in chats) {
-      c.memberIds.remove(id);
+      if (c.memberIds.remove(id) && c.memberCount > 0) {
+        c.memberCount--;
+        if (c.onlineCount > c.memberCount) c.onlineCount = c.memberCount;
+      }
       if (c.asSenderId == id) c.asSenderId = null;
     }
     _changed();
@@ -519,6 +534,7 @@ class AppStore extends ChangeNotifier {
         'contacts': [for (final c in contacts) c.toJson()],
         'chats': [for (final c in chats) c.toJson()],
         'calls': [for (final c in calls) c.toJson()],
+        'blocked': blocked.toList(),
       });
 
   /// Replaces all data with a backup. Returns false, changing nothing, if the
@@ -531,11 +547,19 @@ class AppStore extends ChangeNotifier {
       final people = [for (final c in j['contacts']) Contact.fromJson(c)];
       final rooms = [for (final c in j['chats']) Chat.fromJson(c)];
       final log = [for (final c in j['calls']) CallRecord.fromJson(c)];
+      // Backups made before blocks were included keep the current ones.
+      final banned = List<String>.from(j['blocked'] ?? blocked.toList())
+          .where((id) => people.any((p) => p.id == id))
+          .toList();
       me = newMe;
+      blocked
+        ..clear()
+        ..addAll(banned);
       contacts = people;
       chats = rooms;
       calls = log;
       activities.clear();
+      _settleSending();
       _changed();
       return true;
     } catch (e) {
@@ -565,6 +589,10 @@ class AppStore extends ChangeNotifier {
   void setToggle(String key, bool value) {
     toggles[key] = value;
     _changed();
+  }
+
+  void removeToggle(String key) {
+    if (toggles.remove(key) != null) _changed();
   }
 
   void setThemeMode(ThemeMode mode) {

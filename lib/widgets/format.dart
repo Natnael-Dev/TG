@@ -12,7 +12,7 @@ DateTime _day(DateTime t) => DateTime(t.year, t.month, t.day);
 String listTime(DateTime t, DateTime now) {
   final days = _day(now).difference(_day(t)).inHours / 24;
   if (days.round() == 0) return clockTime(t);
-  if (days < 7) return _days[t.weekday - 1];
+  if (days > 0 && days < 7) return _days[t.weekday - 1];
   if (t.year == now.year) return '${_months[t.month - 1]} ${t.day}';
   return '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year % 100}';
 }

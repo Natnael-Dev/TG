@@ -1,5 +1,17 @@
 # QA report (2026-12-23)
 
+## Simulator release (current)
+
+A second independent pass covered the two-sided simulator. `flutter analyze`: no issues. `flutter test`: 232 passed. Android APKs build in CI. **Nothing has run on a device or emulator**, so cameras, pickers, permission prompts, recording and playback are tested only against fakes. A "restart" in tests is a new store over mocked preferences.
+
+Fixed: passcode bypass after using a system picker; attachment lost when Android killed the app during a pick; two crashes (New Message, search with emoji); story likes and the blocked list lost; unreadable saved data overwritten; several smaller display errors.
+
+Still open: media files are never deleted (also not by log out or "Remove sample data"); backups omit media; Android system backup is on and would include the plain-text passcode; only chat attachments are recovered after a killed pick; a scheduled incoming call is lost on restart; documents cannot be opened.
+
+---
+
+The sections below are the earlier review of the first build.
+
 Independent review of the code. **All testing was automated (Flutter widget and unit tests on Linux). No device or emulator was available**, no APK or iOS build was made, and nothing was compared with a running Telegram.
 
 ## What was tested
@@ -52,7 +64,7 @@ The layout and state probes were temporary; the regressions are kept in `test/un
 11. "Lock now" followed by backgrounding stacks two lock screens (passcode asked twice).
 12. Voice "recording" keeps counting while the app is in the background.
 13. Recently used emoji survive log out until the app restarts.
-14. Stories and story likes are lost on restart (the composer says so).
+14. (Fixed) Stories and story likes now survive restarts.
 15. A partly unreadable saved state can leave old settings mixed with re-seeded chats.
 16. CI runs only `test/unit`, so screen renders are not checked there. The release APK is signed with the debug key and uses the default launcher icon.
 

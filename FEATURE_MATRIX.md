@@ -6,6 +6,8 @@ Class: **Full** = works entirely on device. **Local simulation** = server behavi
 
 ## Totals
 
+The statuses below describe the first build and have not been re-scored since the simulator features were added.
+
 Status was judged by reading the code (2026-12-23); nothing was checked on a device or against the Telegram source. **Done** = the listed interactions work locally. **Partial** = some are missing or have no effect. **Simulated** = the listed flow is present but faked. **Not started** = nothing usable. Many Partial rows are also local simulations (see Class).
 
 | Priority | Done | Partial | Simulated | Not started | Total |

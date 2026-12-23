@@ -12,3 +12,6 @@
 | 8 | Stories row, drawer, folder pills, chat background choices | Taken from the owner's HTML reference. |
 | 9 | Motion references: recordings in `21ar/open-ui` | Real Telegram interaction recordings. Viewed for reference only; no media is copied into this repo. |
 | 10 | The supplied APK is treated as reference only | It is a WebView wrapper around the supplied HTML (identical `assets/index.html`), which the brief rules out as a deliverable. |
+| 11 | Two-sided simulator on the existing screens | The owner asked for Telefun-style control with the UI kept. Controls are added as a sender pill, menu entries and editors. |
+| 12 | Media plugins: image_picker, file_picker, path_provider, record, audioplayers, video_player | Real attachments and voice notes need device access. |
+| 13 | Automatic replies are off unless enabled per chat | The user writes both sides. |

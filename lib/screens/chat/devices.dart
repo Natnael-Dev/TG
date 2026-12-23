@@ -53,6 +53,9 @@ abstract class ChatDevices {
   Future<Picked?> pickVideo({required bool camera});
   Future<List<Picked>> pickFiles({required bool audio});
 
+  /// What was picked while Android had destroyed the app, once.
+  Future<List<Picked>> lostPicks() async => const [];
+
   /// Width over height, or null if the file is not a readable image.
   Future<double?> imageAspect(String path);
 
@@ -84,6 +87,14 @@ class PluginDevices extends ChatDevices {
         for (final f in await FilePicker.pickFiles(type: audio ? FileType.audio : FileType.any))
           if (f.path != null) (path: f.path!, name: f.name)
       ];
+
+  @override
+  Future<List<Picked>> lostPicks() async {
+    if (!Platform.isAndroid) return const [];
+    final lost = await _images.retrieveLostData();
+    final files = lost.files ?? [?lost.file];
+    return [for (final f in files) (path: f.path, name: f.name)];
+  }
 
   @override
   Future<double?> imageAspect(String path) async {

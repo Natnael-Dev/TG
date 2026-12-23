@@ -58,9 +58,12 @@ class NewMessageScreen extends StatelessWidget {
             onTap: () => push(context, const NewChannelScreen())),
         const SectionGap(),
         for (final c in contacts)
-          ContactRow(c,
-              onTap: () => Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-                  builder: (_) => ChatScreen(chatId: store.chatWithContact(c.id).id)))),
+          ContactRow(c, onTap: () {
+            // Not inside the route builder: creating a chat notifies listeners.
+            final chatId = store.chatWithContact(c.id).id;
+            Navigator.of(context).pushReplacement(
+                MaterialPageRoute<void>(builder: (_) => ChatScreen(chatId: chatId)));
+          }),
         if (contacts.isEmpty) const EmptyState(icon: Icons.people_outline, title: 'No contacts yet'),
       ]),
     );

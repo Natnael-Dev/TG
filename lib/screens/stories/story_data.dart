@@ -33,7 +33,9 @@ class Story {
 
   /// Where a posted story is saved; null for sample stories.
   String? key;
-  bool liked = false;
+
+  /// The flag saved while this story is liked.
+  String get likeKey => '$_likePrefix${key ?? '$authorId:$caption'}';
 }
 
 /// One author's stories. [contactId] is null for the user's own.
@@ -50,12 +52,17 @@ class StoryReel {
 // The store persists only toggle keys, so each posted story is one key.
 const _prefix = 'story=';
 
+const _likePrefix = 'like:';
+
 bool isStoryKey(String key) => key.startsWith(_prefix);
+
+bool isLikeKey(String key) => key.startsWith(_likePrefix);
 
 Iterable<String> storyKeys(AppStore store) =>
     store.toggles.keys.where((k) => isStoryKey(k) && store.toggle(k, fallback: false));
 
-void removeStories(AppStore store) => store.toggles.removeWhere((k, _) => isStoryKey(k));
+void removeStories(AppStore store) =>
+    store.toggles.removeWhere((k, _) => isStoryKey(k) || isLikeKey(k));
 
 /// Sample stories, which live in memory, plus the saved ones posted here.
 class StoryBox extends ChangeNotifier {
@@ -133,6 +140,7 @@ class StoryBox extends ChangeNotifier {
 
   void remove(Story story) {
     _store.toggles.remove(story.key);
+    _store.toggles.remove(story.likeKey);
     _saved.remove(story.key);
     _store.setToggle('${_prefix}removed', false); // persists and notifies
     notifyListeners();

@@ -33,9 +33,13 @@ class MissingMedia extends StatelessWidget {
 
 /// A photo message's picture: the attached file or the generated sample.
 class MessagePhoto extends StatelessWidget {
-  const MessagePhoto(this.message, {super.key, this.fit = BoxFit.cover});
+  const MessagePhoto(this.message, {super.key, this.fit = BoxFit.cover, this.cacheWidth});
   final Message message;
   final BoxFit fit;
+
+  /// Decode width in pixels; by default enough for a bubble. A camera photo at
+  /// full size takes tens of megabytes each.
+  final int? cacheWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +47,7 @@ class MessagePhoto extends StatelessWidget {
     final file = Media.resolve(message.media);
     if (file == null) return const MissingMedia(label: 'Photo');
     return Image.file(file,
+        cacheWidth: cacheWidth ?? (300 * MediaQuery.devicePixelRatioOf(context)).round(),
         fit: fit,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => const MissingMedia(label: 'Photo'));

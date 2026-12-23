@@ -9,6 +9,7 @@ import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/format.dart';
+import '../chat/media_widgets.dart' show MissingMedia;
 import '../settings/settings_common.dart';
 
 final _link = RegExp(r'(https?://|www\.)[^\s]+', caseSensitive: false);
@@ -168,10 +169,17 @@ class _Picture extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (message.media == null) return _Art(message.seed);
+    const missing = MissingMedia(label: 'Photo');
     final file = Media.resolve(message.media);
     return file == null
-        ? _Art(message.seed)
-        : Image.file(file, fit: fit, errorBuilder: (_, _, _) => _Art(message.seed));
+        ? missing
+        : Image.file(file,
+            cacheWidth: fit == BoxFit.contain
+                ? 2048
+                : (200 * MediaQuery.devicePixelRatioOf(context)).round(),
+            fit: fit,
+            errorBuilder: (_, _, _) => missing);
   }
 }
 
