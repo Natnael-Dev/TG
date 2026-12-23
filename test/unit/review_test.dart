@@ -140,6 +140,9 @@ void main() {
   testWidgets('no reply arrives after the peer is blocked or the chat deleted', (t) async {
     final store = AppStore(clock: () => fixedNow);
     addTearDown(store.dispose);
+    // Automatic replies are opt-in per chat.
+    store.chat('h2')!.autoReply = true;
+    store.chat('h3')!.autoReply = true;
     store.send('h2', 'one');
     final deleted = store.chat('h3')!;
     store.send('h3', 'two');

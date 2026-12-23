@@ -1,8 +1,25 @@
 enum ChatKind { private, group, channel, bot, saved }
 
-enum MessageStatus { sending, sent, read }
+enum MessageStatus { sending, sent, read, failed }
 
-enum MessageType { text, photo, file, voice, location, contact, poll, service }
+enum MessageType { text, photo, file, voice, location, contact, poll, service, video, sticker, audio }
+
+/// How a person's status line reads.
+enum Presence { online, lastSeen, recently, withinWeek, withinMonth, longAgo }
+
+/// What the other side appears to be doing right now.
+enum ActivityKind {
+  typing('typing'),
+  recordingVoice('recording audio'),
+  recordingVideo('recording video'),
+  sendingPhoto('sending a photo'),
+  sendingVideo('sending a video'),
+  sendingFile('sending a file'),
+  choosingSticker('choosing a sticker');
+
+  const ActivityKind(this.label);
+  final String label;
+}
 
 class Contact {
   Contact({
@@ -11,13 +28,22 @@ class Contact {
     this.phone = '',
     this.username = '',
     this.bio = '',
-    this.online = false,
+    bool online = false,
+    Presence? presence,
     this.lastSeen,
-  });
+    this.photo,
+    this.premium = false,
+  }) : presence = presence ?? (online ? Presence.online : Presence.lastSeen);
   final String id;
   String name, phone, username, bio;
-  bool online;
+  Presence presence;
   DateTime? lastSeen;
+
+  /// Profile picture, a [Media] reference.
+  String? photo;
+  bool premium;
+
+  bool get online => presence == Presence.online;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -25,7 +51,9 @@ class Contact {
         'phone': phone,
         'username': username,
         'bio': bio,
-        'online': online,
+        'presence': presence.name,
+        'photo': photo,
+        'premium': premium,
         'lastSeen': lastSeen?.toIso8601String(),
       };
 
@@ -36,6 +64,9 @@ class Contact {
         username: j['username'] ?? '',
         bio: j['bio'] ?? '',
         online: j['online'] ?? false,
+        presence: j['presence'] == null ? null : Presence.values.byName(j['presence']),
+        photo: j['photo'],
+        premium: j['premium'] ?? false,
         lastSeen: DateTime.tryParse(j['lastSeen'] ?? ''),
       );
 }
@@ -61,31 +92,42 @@ class Message {
     this.myVote,
     Map<String, int>? reactions,
     this.myReaction,
+    this.senderId,
+    this.media,
+    this.fileName,
+    this.fileSize = 0,
   })  : options = options ?? [],
         votes = votes ?? [],
         reactions = reactions ?? {};
 
   final String id;
-  final DateTime time;
+  DateTime time;
 
   /// Body text; caption for photos, file name for files, question for polls.
   String text;
-  final bool outgoing;
+  bool outgoing;
   final MessageType type;
   MessageStatus status;
-  final String? senderName;
-  final String? replyToId;
-  final String? forwardedFrom;
+  String? senderName;
+  String? replyToId;
+  String? forwardedFrom;
+
+  /// Contact who sent an incoming message; null for the local side.
+  String? senderId;
+
+  /// Attached file, a [Media] reference, with its original name and byte size.
+  String? media, fileName;
+  int fileSize;
   bool edited, pinned;
 
   /// Seed for locally generated artwork and waveforms.
   final int seed;
 
-  /// Voice length in seconds.
-  final int duration;
+  /// Voice, audio or video length in seconds.
+  int duration;
 
   /// Channel post view count.
-  final int views;
+  int views;
   final List<String> options;
   final List<int> votes;
   int? myVote;
@@ -97,6 +139,9 @@ class Message {
         MessageType.file => '📎 $text',
         MessageType.voice => 'Voice message',
         MessageType.location => 'Location',
+        MessageType.video => text.isEmpty ? 'Video' : '📹 $text',
+        MessageType.sticker => '$text Sticker',
+        MessageType.audio => '🎵 ${fileName ?? 'Audio'}',
         MessageType.contact => 'Contact',
         MessageType.poll => '📊 $text',
         _ => text,
@@ -122,6 +167,10 @@ class Message {
         'myVote': myVote,
         'reactions': reactions,
         'myReaction': myReaction,
+        'senderId': senderId,
+        'media': media,
+        'fileName': fileName,
+        'fileSize': fileSize,
       };
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -144,6 +193,10 @@ class Message {
         myVote: j['myVote'],
         reactions: Map<String, int>.from(j['reactions'] ?? const {}),
         myReaction: j['myReaction'],
+        senderId: j['senderId'],
+        media: j['media'],
+        fileName: j['fileName'],
+        fileSize: j['fileSize'] ?? 0,
       );
 }
 
@@ -163,7 +216,16 @@ class Chat {
     this.memberCount = 0,
     this.description = '',
     List<Message>? messages,
-  }) : messages = messages ?? [];
+    this.photo,
+    List<String>? memberIds,
+    this.onlineCount = 0,
+    this.wallpaper,
+    this.autoReply = false,
+    this.secret = false,
+    this.asSenderId,
+    this.timeCursor,
+  })  : messages = messages ?? [],
+        memberIds = memberIds ?? [];
 
   final String id;
   String title, draft, description;
@@ -172,7 +234,28 @@ class Chat {
   bool pinned, muted, archived, verified;
 
   /// Whether the local user may post (matters for channels).
-  final bool isAdmin;
+  bool isAdmin;
+
+  String? photo;
+
+  /// Contacts in a group, and how many members show as online.
+  final List<String> memberIds;
+  int onlineCount;
+
+  /// Background colour for this chat only.
+  int? wallpaper;
+
+  /// Whether the other side answers on its own.
+  bool autoReply;
+
+  /// Shown as a secret chat.
+  bool secret;
+
+  /// Which side the composer writes as; null is the local user.
+  String? asSenderId;
+
+  /// When set, the next message gets this time and the cursor advances.
+  DateTime? timeCursor;
   int unread, memberCount;
   final List<Message> messages;
 
@@ -193,6 +276,14 @@ class Chat {
         'memberCount': memberCount,
         'description': description,
         'messages': [for (final m in messages) m.toJson()],
+        'photo': photo,
+        'memberIds': memberIds,
+        'onlineCount': onlineCount,
+        'wallpaper': wallpaper,
+        'autoReply': autoReply,
+        'secret': secret,
+        'asSenderId': asSenderId,
+        'timeCursor': timeCursor?.toIso8601String(),
       };
 
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
@@ -210,6 +301,14 @@ class Chat {
         memberCount: j['memberCount'] ?? 0,
         description: j['description'] ?? '',
         messages: [for (final m in j['messages']) Message.fromJson(m)],
+        photo: j['photo'],
+        memberIds: List<String>.from(j['memberIds'] ?? const []),
+        onlineCount: j['onlineCount'] ?? 0,
+        wallpaper: j['wallpaper'],
+        autoReply: j['autoReply'] ?? false,
+        secret: j['secret'] ?? false,
+        asSenderId: j['asSenderId'],
+        timeCursor: DateTime.tryParse(j['timeCursor'] ?? ''),
       );
 }
 
@@ -220,10 +319,14 @@ class CallRecord {
     this.outgoing = false,
     this.missed = false,
     this.video = false,
+    this.duration = 0,
   });
-  final String contactId;
-  final DateTime time;
-  final bool outgoing, missed, video;
+  String contactId;
+  DateTime time;
+  bool outgoing, missed, video;
+
+  /// Seconds connected.
+  int duration;
 
   Map<String, dynamic> toJson() => {
         'contactId': contactId,
@@ -231,6 +334,7 @@ class CallRecord {
         'outgoing': outgoing,
         'missed': missed,
         'video': video,
+        'duration': duration,
       };
 
   factory CallRecord.fromJson(Map<String, dynamic> j) => CallRecord(
@@ -239,5 +343,6 @@ class CallRecord {
         outgoing: j['outgoing'],
         missed: j['missed'],
         video: j['video'],
+        duration: j['duration'] ?? 0,
       );
 }

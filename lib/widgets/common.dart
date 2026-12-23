@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../data/media.dart';
+import '../data/store.dart';
+
 import '../theme/tg_theme.dart';
 
 const _avatarGradients = [
@@ -48,9 +51,21 @@ class Avatar extends StatelessWidget {
               textScaler: TextScaler.noScaling,
               style: TextStyle(color: Colors.white, fontSize: size * 0.38, fontWeight: FontWeight.w700)),
     );
-    if (!online) return circle;
+    // Looked up by id so every list shows a chosen picture without extra wiring.
+    final store = context.dependOnInheritedWidgetOfExactType<StoreScope>()?.notifier;
+    final file = Media.resolve(store?.photoOf(id));
+    final face = file == null
+        ? circle
+        : ClipOval(
+            child: Image.file(file,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                cacheWidth: (size * 3).round(),
+                errorBuilder: (_, _, _) => circle));
+    if (!online) return face;
     return Stack(children: [
-      circle,
+      face,
       Positioned(
         right: 1,
         bottom: 1,

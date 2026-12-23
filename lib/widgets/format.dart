@@ -1,3 +1,5 @@
+import '../data/models.dart';
+
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -42,3 +44,14 @@ String compactCount(int n) {
 
 String durationLabel(int seconds) =>
     '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+/// Status line under a person's name.
+String presenceText(Contact? c, DateTime now) => switch (c?.presence) {
+      null => 'last seen recently',
+      Presence.online => 'online',
+      Presence.lastSeen => lastSeen(c!.lastSeen, now),
+      Presence.recently => 'last seen recently',
+      Presence.withinWeek => 'last seen within a week',
+      Presence.withinMonth => 'last seen within a month',
+      Presence.longAgo => 'last seen a long time ago',
+    };

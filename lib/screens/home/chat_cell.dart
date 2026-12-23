@@ -143,6 +143,7 @@ class ChatCell extends StatelessWidget {
                           MessageStatus.sending => Icons.access_time,
                           MessageStatus.sent => Icons.check,
                           MessageStatus.read => Icons.done_all,
+                          MessageStatus.failed => Icons.error,
                         },
                         size: 17,
                         color: c.check,

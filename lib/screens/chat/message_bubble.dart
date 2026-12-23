@@ -155,7 +155,8 @@ class MessageBubble extends StatelessWidget {
             width: maxWidth.clamp(0, 280).toDouble() - 18,
             onVote: (i) => actions.vote(m, i))));
         if (!hasReactions) body.add(metaRow());
-      case MessageType.text || MessageType.service:
+      // Placeholders until each type has its own layout.
+      case MessageType.text || MessageType.service || MessageType.video || MessageType.sticker || MessageType.audio:
         body.add(pad(_FlowText(m.text, size: size, color: textColor, meta: hasReactions ? null : meta)));
     }
 
@@ -264,6 +265,7 @@ class _Meta extends StatelessWidget {
             MessageStatus.sending => Icons.schedule,
             MessageStatus.sent => Icons.check,
             MessageStatus.read => Icons.done_all,
+            MessageStatus.failed => Icons.error,
           },
           key: ValueKey('status-${m.id}-${m.status.name}'),
           size: m.status == MessageStatus.sending ? 13 : 16,

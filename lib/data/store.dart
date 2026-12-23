@@ -37,8 +37,31 @@ class AppStore extends ChangeNotifier {
   final Set<String> blocked = {};
   final Map<String, bool> toggles = {};
 
-  /// Chat ids whose peer is currently "typing".
-  final Set<String> typing = {};
+  /// What the other side of a chat appears to be doing. Not persisted.
+  final Map<String, ({ActivityKind kind, String? senderId})> activities = {};
+
+  /// Chat ids with an activity showing.
+  Set<String> get typing => activities.keys.toSet();
+
+  /// Shows (or, with null, hides) an activity in a chat until it is replaced or
+  /// that side sends a message.
+  void setActivity(String chatId, ActivityKind? kind, {String? senderId}) {
+    if (kind == null) {
+      activities.remove(chatId);
+    } else {
+      activities[chatId] = (kind: kind, senderId: senderId);
+    }
+    notifyListeners();
+  }
+
+  /// Header and chat list text, e.g. "typing" or "Ben is recording audio".
+  String? activityLabel(String chatId) {
+    final a = activities[chatId];
+    if (a == null) return null;
+    final group = chat(chatId)?.kind == ChatKind.group;
+    final name = group ? contact(a.senderId)?.name.split(' ').first : null;
+    return name == null ? '${a.kind.label}…' : '$name is ${a.kind.label}…';
+  }
 
   /// The chat on screen, so replies to it don't count as unread.
   String? openChatId;
@@ -120,39 +143,92 @@ class AppStore extends ChangeNotifier {
 
   // Messages
 
+  /// Adds a message from either side. [senderId] null writes as the local user;
+  /// otherwise it arrives from that contact. Without [time] the chat's time
+  /// cursor, then the clock, is used.
   Message send(String chatId, String text,
       {MessageType type = MessageType.text,
+      String? senderId,
+      DateTime? time,
+      MessageStatus? status,
       String? replyToId,
       String? forwardedFrom,
       int seed = 0,
       int duration = 0,
+      String? media,
+      String? fileName,
+      int fileSize = 0,
       List<String>? options}) {
     final c = chat(chatId)!;
+    final out = senderId == null;
+    var at = time;
+    if (at == null && c.timeCursor != null) {
+      at = c.timeCursor!;
+      c.timeCursor = at.add(const Duration(minutes: 1));
+    }
+    at ??= clock();
     final m = Message(
         id: newId(),
-        time: clock(),
+        time: at,
         text: text,
-        outgoing: true,
+        outgoing: out,
         type: type,
-        status: MessageStatus.sending,
+        status: status ?? (out ? MessageStatus.sending : MessageStatus.read),
+        senderId: senderId,
+        senderName: out ? null : contact(senderId)?.name,
         replyToId: replyToId,
         forwardedFrom: forwardedFrom,
         seed: seed,
         duration: duration,
+        media: media,
+        fileName: fileName,
+        fileSize: fileSize,
         options: options,
         votes: options == null ? null : List.filled(options.length, 0));
-    c.messages.add(m);
-    c.draft = '';
+    _insert(c, m);
+    if (out) {
+      c.draft = '';
+    } else {
+      activities.remove(c.id);
+      // A reply implies the earlier messages were seen.
+      for (final other in c.messages) {
+        if (other.outgoing &&
+            !other.time.isAfter(m.time) &&
+            other.status != MessageStatus.failed) {
+          other.status = MessageStatus.read;
+        }
+      }
+      if (openChatId != c.id) c.unread++;
+      _ping(c);
+    }
     _changed();
-    if (simulate) _deliver(c, m);
+    if (simulate && out && status == null) _deliver(c, m);
     return m;
+  }
+
+  /// Keeps history in time order, after messages with the same time.
+  void _insert(Chat c, Message m) {
+    var i = c.messages.length;
+    while (i > 0 && c.messages[i - 1].time.isAfter(m.time)) {
+      i--;
+    }
+    c.messages.insert(i, m);
+  }
+
+  void _ping(Chat c) {
+    if (!c.muted && toggle('notify.sounds', fallback: false)) {
+      SystemSound.play(SystemSoundType.click);
+    }
   }
 
   void _later(int ms, VoidCallback f) =>
       _timers.add(Timer(Duration(milliseconds: ms), f));
 
   void _deliver(Chat c, Message m) {
+    bool gone() => !chats.contains(c) || !c.messages.contains(m);
     void status(MessageStatus s) {
+      // A status picked by hand in the meantime wins.
+      if (gone() || m.status == MessageStatus.read || m.status == MessageStatus.failed) return;
       m.status = s;
       _changed();
     }
@@ -163,29 +239,58 @@ class AppStore extends ChangeNotifier {
       return;
     }
     if (blocked.contains(c.contactId)) return;
-    // The chat may be deleted, or the peer blocked, while a timer is pending.
+    // Read only if someone is there to read it.
+    final seen = c.kind == ChatKind.group ? c.onlineCount > 0 : contact(c.contactId)?.online ?? false;
+    if (seen || c.autoReply) _later(900, () => status(MessageStatus.read));
+    if (c.autoReply) _autoReply(c);
+  }
+
+  void _autoReply(Chat c) {
     bool gone() => !chats.contains(c) || blocked.contains(c.contactId);
+    final from = c.contactId ?? c.memberIds.firstOrNull;
+    if (from == null) return;
     _later(900, () {
-      if (gone()) return;
-      status(MessageStatus.read);
-      typing.add(c.id);
-      notifyListeners();
+      if (!gone()) setActivity(c.id, ActivityKind.typing, senderId: from);
     });
     _later(2400, () {
-      typing.remove(c.id);
-      if (gone()) return notifyListeners();
+      if (gone()) return setActivity(c.id, null);
       const replies = ['Got it 👍', 'Sounds good!', 'Let me check and get back to you.', 'Haha, nice', 'Sure, why not?'];
-      c.messages.add(Message(
-          id: newId(),
-          time: clock(),
-          text: replies[c.messages.length % replies.length],
-          senderName: c.kind == ChatKind.group ? 'Ben Carter' : null));
-      if (openChatId != c.id) c.unread++;
-      if (!c.muted && toggle('notify.sounds', fallback: false)) {
-        SystemSound.play(SystemSoundType.click);
-      }
-      _changed();
+      send(c.id, replies[c.messages.length % replies.length], senderId: from);
     });
+  }
+
+  /// Changes anything about an existing message.
+  void updateMessage(String chatId, String messageId, void Function(Message m) change) {
+    final c = chat(chatId)!;
+    final m = c.messages.firstWhere((m) => m.id == messageId);
+    final before = m.time;
+    change(m);
+    if (m.senderId != null) {
+      m.outgoing = false;
+      m.senderName = contact(m.senderId)?.name ?? m.senderName;
+    } else if (m.outgoing) {
+      m.senderName = null;
+    }
+    if (m.time != before) {
+      c.messages.remove(m);
+      _insert(c, m);
+    }
+    _changed();
+  }
+
+  /// A reaction added by another participant.
+  void reactFromOthers(String chatId, String messageId, String emoji, [int count = 1]) =>
+      updateMessage(chatId, messageId, (m) {
+        final n = (m.reactions[emoji] ?? 0) + count;
+        n <= 0 ? m.reactions.remove(emoji) : m.reactions[emoji] = n;
+      });
+
+  /// Marks every message of the local side as read by the other side.
+  void markSeenByPeer(String chatId) {
+    for (final m in chat(chatId)!.messages) {
+      if (m.outgoing && m.status != MessageStatus.failed) m.status = MessageStatus.read;
+    }
+    _changed();
   }
 
   void editMessage(String chatId, String messageId, String text) {
@@ -275,7 +380,12 @@ class AppStore extends ChangeNotifier {
     return c;
   }
 
-  Chat createGroup(String title, {required ChatKind kind, int members = 1, String description = ''}) {
+  Chat createGroup(String title,
+      {required ChatKind kind,
+      int members = 1,
+      String description = '',
+      List<String> memberIds = const [],
+      String? photo}) {
     final c = Chat(
         id: newId(),
         title: title,
@@ -283,6 +393,8 @@ class AppStore extends ChangeNotifier {
         memberCount: members,
         isAdmin: true,
         description: description,
+        memberIds: [...memberIds],
+        photo: photo,
         messages: [
           Message(
               id: newId(),
@@ -304,9 +416,130 @@ class AppStore extends ChangeNotifier {
     return c;
   }
 
+  /// Persists edits made directly to a contact and renames wherever they show.
+  void saveContact(Contact person) {
+    if (!contacts.contains(person) && person.id != me.id) contacts.add(person);
+    for (final c in chats) {
+      if (c.contactId == person.id) c.title = person.name;
+      for (final m in c.messages) {
+        if (m.senderId == person.id) m.senderName = person.name;
+      }
+    }
+    _changed();
+  }
+
+  /// Removes a person, their private chat, calls and group memberships.
+  /// Their messages in groups keep their name.
+  void deleteContact(String id) {
+    contacts.removeWhere((c) => c.id == id);
+    chats.removeWhere((c) => c.contactId == id);
+    calls.removeWhere((c) => c.contactId == id);
+    blocked.remove(id);
+    for (final c in chats) {
+      c.memberIds.remove(id);
+      if (c.asSenderId == id) c.asSenderId = null;
+    }
+    _changed();
+  }
+
+  /// Persists edits made directly to a chat.
+  void saveChat(Chat c) {
+    if (c.asSenderId != null && c.kind == ChatKind.group && !c.memberIds.contains(c.asSenderId)) {
+      c.asSenderId = null;
+    }
+    _changed();
+  }
+
+  /// A new person with their own private chat.
+  Chat createPerson(String name, {String phone = '', String username = '', String? photo}) {
+    final person = Contact(
+        id: newId(), name: name, phone: phone, username: username, photo: photo, lastSeen: clock());
+    contacts.add(person);
+    return chatWithContact(person.id);
+  }
+
+  Chat duplicateChat(String chatId) {
+    final json = chat(chatId)!.toJson()
+      ..['id'] = newId()
+      ..['title'] = '${chat(chatId)!.title} (copy)'
+      ..['pinned'] = false;
+    final copy = Chat.fromJson(jsonDecode(jsonEncode(json)));
+    chats.add(copy);
+    _changed();
+    return copy;
+  }
+
+  /// Display picture for a contact, chat or the local user ('me').
+  String? photoOf(String id) {
+    if (id == me.id) return me.photo;
+    final c = chat(id);
+    if (c != null) return c.photo ?? contact(c.contactId)?.photo;
+    return contact(id)?.photo;
+  }
+
+  /// Sender options for the composer: the peer, or a group's members.
+  List<Contact> othersIn(Chat c) => [
+        for (final id in c.kind == ChatKind.group ? c.memberIds : [?c.contactId])
+          ?contact(id),
+      ];
+
+  void deleteCall(CallRecord r) {
+    calls.remove(r);
+    _changed();
+  }
+
+  /// Persists edits made directly to a call record.
+  void saveCall(CallRecord r) {
+    if (!calls.contains(r)) calls.add(r);
+    calls.sort((a, b) => b.time.compareTo(a.time));
+    _changed();
+  }
+
+  /// Empties chats, people and calls so the user can start from nothing.
+  void removeAllData() {
+    contacts.clear();
+    calls.clear();
+    activities.clear();
+    blocked.clear();
+    chats = [Chat(id: 'saved', title: 'Saved Messages', kind: ChatKind.saved)];
+    _changed();
+  }
+
+  /// Conversations and profiles as text. Attached files are not included.
+  String exportJson() => jsonEncode({
+        'format': 'tg-backup-1',
+        'me': me.toJson(),
+        'contacts': [for (final c in contacts) c.toJson()],
+        'chats': [for (final c in chats) c.toJson()],
+        'calls': [for (final c in calls) c.toJson()],
+      });
+
+  /// Replaces all data with a backup. Returns false, changing nothing, if the
+  /// text is not one.
+  bool importJson(String text) {
+    try {
+      final j = jsonDecode(text) as Map<String, dynamic>;
+      if (j['format'] != 'tg-backup-1') return false;
+      final newMe = Contact.fromJson(j['me']);
+      final people = [for (final c in j['contacts']) Contact.fromJson(c)];
+      final rooms = [for (final c in j['chats']) Chat.fromJson(c)];
+      final log = [for (final c in j['calls']) CallRecord.fromJson(c)];
+      me = newMe;
+      contacts = people;
+      chats = rooms;
+      calls = log;
+      activities.clear();
+      _changed();
+      return true;
+    } catch (e) {
+      debugPrint('Import failed: $e');
+      return false;
+    }
+  }
+
   void setBlocked(String contactId, bool value) {
     value ? blocked.add(contactId) : blocked.remove(contactId);
-    if (value) typing.removeWhere((id) => chat(id)?.contactId == contactId);
+    if (value) activities.removeWhere((id, _) => chat(id)?.contactId == contactId);
     _changed();
   }
 
@@ -372,7 +605,7 @@ class AppStore extends ChangeNotifier {
       t.cancel();
     }
     _timers.clear();
-    typing.clear();
+    activities.clear();
     signedIn = false;
     blocked.clear();
     toggles.clear();
