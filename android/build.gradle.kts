@@ -22,3 +22,11 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+// Android's release lint crashes while parsing a plugin's Java sources
+// (image_picker, ExifDataCopier.java). Dart code is checked by flutter analyze.
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) enabled = false
+    }
+}
