@@ -2,7 +2,7 @@
 
 A conversation simulator for Android, built with Flutter, with a Telegram-style mobile UI. You write both sides of every chat and control everything that appears.
 
-**It is a local simulation.** Nothing connects to Telegram or any server. Accounts, contacts, messages, replies, delivery ticks, calls and stories are made up and stay on the device. Sign-in accepts any phone number of the right length and any 5-digit code.
+**It is a local simulation.** Nothing connects to Telegram or any server. Accounts, contacts, messages, replies, delivery ticks, calls and stories are made up and stored on the device; the app itself sends nothing. Sign-in accepts any phone number of the right length and any 5-digit code.
 
 | Chats | Conversation | Group, dark theme | Simulator controls |
 |---|---|---|---|
@@ -11,11 +11,34 @@ A conversation simulator for Android, built with Flutter, with a Telegram-style 
 ## Install on Android
 
 1. Download `TG.apk` from the newest build under [Releases](../../releases).
-2. Open it on the phone and allow installs from that source, or install it from a computer:
+2. Open it on the phone and allow installs from that source, or install it from a computer as below.
+
+### Install over Wi-Fi with adb
+
+Needs Android 11 or later, [platform-tools](https://developer.android.com/tools/releases/platform-tools) on the computer, and both devices on the same network.
+
+1. On the phone, turn on **Developer options** (tap **Build number** seven times in Settings), then turn on **Wireless debugging** inside it.
+2. Tap **Pair device with pairing code**. Pair using the address and code shown there:
+
+   ```sh
+   adb pair PHONE_IP:PAIRING_PORT
+   ```
+
+3. Connect using the address on the main Wireless debugging screen. Its port is different from the pairing port:
+
+   ```sh
+   adb connect PHONE_IP:PORT
+   ```
+
+4. Install:
 
    ```sh
    adb install -r TG.apk
    ```
+
+With a USB cable and USB debugging on, only step 4 is needed.
+
+### Updates
 
 These are test builds signed with a debug key. If the key ever changes, Android refuses the update: export a backup, uninstall the app (this erases its data), then install the new build.
 
@@ -39,6 +62,8 @@ Realistic screenshots can be mistaken for real conversations. Do not use them to
 
 ## Known limits
 
+- Testing so far is automated only; the app has not been checked on a real phone.
+- Android's system backup is not disabled, so app data, including the passcode, may be copied to your backup account.
 - The passcode is a demo, not protection: it is stored as plain text. Do not keep sensitive content in the app.
 - Many Telegram features are partial or missing. See [FEATURE_MATRIX.md](FEATURE_MATRIX.md) for the list and [QA_REPORT.md](QA_REPORT.md) for open issues.
 - The iOS project is generated but has never been built (it needs macOS and Xcode).
