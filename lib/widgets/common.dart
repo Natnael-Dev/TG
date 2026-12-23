@@ -1,0 +1,201 @@
+import 'package:flutter/material.dart';
+
+import '../theme/tg_theme.dart';
+
+const _avatarGradients = [
+  [Color(0xFFFF885E), Color(0xFFFF516A)],
+  [Color(0xFFFFCD6A), Color(0xFFFFA85C)],
+  [Color(0xFF82B1FF), Color(0xFF665FFF)],
+  [Color(0xFFA0DE7E), Color(0xFF54CB68)],
+  [Color(0xFF53EDD6), Color(0xFF28C9B7)],
+  [Color(0xFF72D5FD), Color(0xFF2A9EF1)],
+  [Color(0xFFE0A2F3), Color(0xFFD669ED)],
+];
+
+List<Color> avatarColors(String id) =>
+    _avatarGradients[id.codeUnits.fold<int>(0, (a, b) => a + b) % _avatarGradients.length];
+
+String initials(String name) {
+  final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return '';
+  final first = String.fromCharCode(words.first.runes.first);
+  if (words.length == 1) return first.toUpperCase();
+  return (first + String.fromCharCode(words.last.runes.first)).toUpperCase();
+}
+
+class Avatar extends StatelessWidget {
+  const Avatar({super.key, required this.id, required this.name, this.size = 54, this.icon, this.online = false});
+  final String id, name;
+  final double size;
+  final IconData? icon;
+  final bool online;
+
+  @override
+  Widget build(BuildContext context) {
+    final circle = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+            colors: avatarColors(id), begin: Alignment.topCenter, end: Alignment.bottomCenter),
+      ),
+      child: icon != null
+          ? Icon(icon, color: Colors.white, size: size * 0.52)
+          : Text(initials(name),
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(color: Colors.white, fontSize: size * 0.38, fontWeight: FontWeight.w700)),
+    );
+    if (!online) return circle;
+    return Stack(children: [
+      circle,
+      Positioned(
+        right: 1,
+        bottom: 1,
+        child: Container(
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+              color: context.tg.online,
+              shape: BoxShape.circle,
+              border: Border.all(color: context.tg.background, width: 2)),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Blue section title used on settings-style screens.
+class SectionHeader extends StatelessWidget {
+  const SectionHeader(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(21, 15, 21, 6),
+        child: Text(title,
+            style: TextStyle(color: context.tg.accent, fontSize: 15, fontWeight: FontWeight.w500)),
+      );
+}
+
+/// Grey gap between sections, optionally with explanatory text.
+class SectionGap extends StatelessWidget {
+  const SectionGap({super.key, this.note});
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        color: context.tg.sectionGap,
+        padding: note == null
+            ? const EdgeInsets.only(top: 12)
+            : const EdgeInsets.fromLTRB(21, 10, 21, 17),
+        child: note == null
+            ? null
+            : Text(note!, style: TextStyle(color: context.tg.secondaryText, fontSize: 14)),
+      );
+}
+
+class SettingsRow extends StatelessWidget {
+  const SettingsRow({super.key, required this.title, this.subtitle, this.icon, this.value, this.onTap, this.trailing, this.color});
+  final String title;
+  final String? subtitle, value;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 50),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 21, vertical: 8),
+            child: Row(children: [
+              if (icon != null) ...[
+                Icon(icon, color: color ?? context.tg.secondaryText),
+                const SizedBox(width: 22),
+              ],
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontSize: 16, color: color ?? context.tg.text)),
+                  if (subtitle != null)
+                    Text(subtitle!, style: TextStyle(fontSize: 13, color: context.tg.secondaryText)),
+                ]),
+              ),
+              if (value != null)
+                Text(value!, style: TextStyle(fontSize: 16, color: context.tg.accent)),
+              ?trailing,
+            ]),
+          ),
+        ),
+      );
+}
+
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({super.key, required this.title, this.subtitle, required this.value, required this.onChanged});
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+        title: title,
+        subtitle: subtitle,
+        onTap: () => onChanged(!value),
+        trailing: Switch(value: value, onChanged: onChanged),
+      );
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.icon, required this.title, this.message});
+  final IconData icon;
+  final String title;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 72, color: context.tg.secondaryText.withValues(alpha: 0.6)),
+            const SizedBox(height: 16),
+            Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+            if (message != null) ...[
+              const SizedBox(height: 8),
+              Text(message!, textAlign: TextAlign.center, style: TextStyle(color: context.tg.secondaryText)),
+            ],
+          ]),
+        ),
+      );
+}
+
+Future<bool> confirm(BuildContext context, {required String title, required String message, String action = 'Delete'}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(action, style: TextStyle(color: ctx.tg.destructive)),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
+void toast(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+}
+
+Future<T?> push<T>(BuildContext context, Widget page) =>
+    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
