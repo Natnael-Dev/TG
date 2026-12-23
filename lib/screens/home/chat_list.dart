@@ -1,0 +1,419 @@
+import 'package:flutter/material.dart';
+
+import '../../data/models.dart';
+import '../../data/store.dart';
+import '../../theme/tg_theme.dart';
+import '../../widgets/common.dart';
+import '../chat/chat_screen.dart';
+import '../compose/new_message_screen.dart';
+import '../search/search_screen.dart';
+import '../stories/stories.dart';
+import 'chat_cell.dart';
+import 'drawer.dart';
+import '../settings/chat_folders_screen.dart';
+
+enum ChatFolder {
+  all('All'),
+  personal('Personal'),
+  groups('Groups'),
+  channels('Channels'),
+  unread('Unread');
+
+  const ChatFolder(this.label);
+  final String label;
+
+  bool includes(Chat c) => switch (this) {
+        all => true,
+        unread => c.unread > 0,
+        personal => c.kind == ChatKind.private || c.kind == ChatKind.saved,
+        groups => c.kind == ChatKind.group,
+        channels => c.kind == ChatKind.channel,
+      };
+}
+
+/// Chats tab: header, search, stories, folders, list, selection mode and compose button.
+class ChatsTab extends StatelessWidget {
+  const ChatsTab({super.key, this.controller, required this.onTab});
+  final ScrollController? controller;
+
+  /// Selects another bottom tab (used by the side menu).
+  final ValueChanged<int> onTab;
+
+  @override
+  Widget build(BuildContext context) =>
+      _ChatList(archived: false, controller: controller, onTab: onTab);
+}
+
+/// The archived chats, reached from the row at the top of the main list.
+class ArchiveScreen extends StatelessWidget {
+  const ArchiveScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _ChatList(archived: true);
+}
+
+class _ChatList extends StatefulWidget {
+  const _ChatList({required this.archived, this.controller, this.onTab});
+  final bool archived;
+  final ScrollController? controller;
+  final ValueChanged<int>? onTab;
+
+  @override
+  State<_ChatList> createState() => _ChatListState();
+}
+
+class _ChatListState extends State<_ChatList> {
+  ChatFolder _folder = ChatFolder.all;
+
+  /// A folder made in Settings; overrides [_folder] while it exists.
+  String? _custom;
+  final Set<String> _selected = {};
+
+  void _toggle(String id) => setState(() => _selected.remove(id) || _selected.add(id));
+
+  /// Archives or unarchives, offering to undo.
+  void _move(List<String> ids) {
+    final store = context.store;
+    final archive = !widget.archived;
+    for (final id in ids) {
+      store.updateChat(id, archived: archive);
+    }
+    final what = ids.length == 1 ? 'Chat' : '${ids.length} chats';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('$what ${archive ? 'archived' : 'unarchived'}'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            for (final id in ids) {
+              if (store.chat(id) != null) store.updateChat(id, archived: !archive);
+            }
+          },
+        ),
+      ));
+  }
+
+  PreferredSizeWidget _selectionBar(List<Chat> chosen) {
+    final store = context.store;
+    final allPinned = chosen.every((c) => c.pinned);
+    final allMuted = chosen.every((c) => c.muted);
+    final anyUnread = chosen.any((c) => c.unread > 0);
+    void apply(void Function(Chat) f) {
+      for (final c in chosen) {
+        f(c);
+      }
+      setState(_selected.clear);
+    }
+
+    return AppBar(
+      leading: IconButton(
+          tooltip: 'Cancel selection',
+          icon: const Icon(Icons.close),
+          onPressed: () => setState(_selected.clear)),
+      title: Text('${chosen.length}'),
+      actions: [
+        IconButton(
+            tooltip: allPinned ? 'Unpin' : 'Pin',
+            icon: Icon(allPinned ? Icons.push_pin : Icons.push_pin_outlined),
+            onPressed: () => apply((c) => store.updateChat(c.id, pinned: !allPinned))),
+        IconButton(
+            tooltip: allMuted ? 'Unmute' : 'Mute',
+            icon: Icon(allMuted ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+            onPressed: () => apply((c) => store.updateChat(c.id, muted: !allMuted))),
+        IconButton(
+            tooltip: widget.archived ? 'Unarchive' : 'Archive',
+            icon: Icon(widget.archived ? Icons.unarchive_outlined : Icons.archive_outlined),
+            onPressed: () {
+              final ids = [for (final c in chosen) c.id];
+              setState(_selected.clear);
+              _move(ids);
+            }),
+        IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              final ok = await confirm(context,
+                  title: chosen.length == 1 ? 'Delete chat' : 'Delete ${chosen.length} chats',
+                  message: chosen.length == 1
+                      ? 'Delete the chat "${chosen.first.title}" from this device?'
+                      : 'Delete the selected chats from this device?');
+              if (ok && mounted) apply((c) => store.deleteChat(c.id));
+            }),
+        IconButton(
+            tooltip: anyUnread ? 'Mark as read' : 'Mark as unread',
+            icon: Icon(anyUnread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined),
+            onPressed: () => apply((c) => store.updateChat(c.id,
+                unread: anyUnread ? 0 : 1))),
+      ],
+    );
+  }
+
+  PreferredSizeWidget _mainBar() {
+    if (widget.archived) return AppBar(title: const Text('Archived Chats'));
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AppBar(
+      leading: IconButton(
+          tooltip: 'Open menu',
+          icon: const Icon(Icons.menu),
+          onPressed: () => showHomeDrawer(context, widget.onTab!)),
+      titleSpacing: 4,
+      title: const Text('TG'),
+      actions: [
+        IconButton(
+            tooltip: 'Toggle night mode',
+            icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            onPressed: () => toggleNightMode(context)),
+      ],
+    );
+  }
+
+  Widget _searchField() {
+    final grey = context.tg.secondaryText;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+      child: Material(
+        color: context.tg.text.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
+          key: const ValueKey('search-field'),
+          borderRadius: BorderRadius.circular(22),
+          onTap: () => push(context, const SearchScreen()),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 42),
+            child: Row(children: [
+              const SizedBox(width: 14),
+              Icon(Icons.search, size: 20, color: grey),
+              const SizedBox(width: 8),
+              Text('Search', style: TextStyle(fontSize: 15, color: grey)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _folderTabs() {
+    final chats = context.store.chats.where((c) => !c.archived);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: context.tg.divider, width: 0.5))),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        child: Row(children: [
+          for (final f in ChatFolder.values)
+            _folderPill(
+                f, f == ChatFolder.all ? 0 : chats.where((c) => f.includes(c) && c.unread > 0).length),
+          // Folders named like a built-in one would only duplicate its pill.
+          for (final name in chatFolders(context.store))
+            if (!ChatFolder.values.any((f) => f.label == name)) _customPill(name),
+        ]),
+      ),
+    );
+  }
+
+  Widget _folderPill(ChatFolder f, int count) {
+    final active = _custom == null && f == _folder;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = active ? (dark ? Colors.white : context.tg.accent) : context.tg.secondaryText;
+    return Padding(
+      padding: const EdgeInsets.only(right: 1),
+      child: Semantics(
+        selected: active,
+        button: true,
+        child: Material(
+          color: active ? context.tg.accent.withValues(alpha: dark ? 0.3 : 0.12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            key: ValueKey('folder-${f.name}'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => setState(() {
+              _folder = f;
+              _custom = null;
+              _selected.clear();
+            }),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 36),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(children: [
+                Text(f.label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: color)),
+                if (count > 0) ...[
+                  const SizedBox(width: 4),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 17),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration:
+                        BoxDecoration(color: context.tg.accent, borderRadius: BorderRadius.circular(9)),
+                    child: Text('$count',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _customPill(String name) => Padding(
+        padding: const EdgeInsets.only(right: 1),
+        child: ChoiceChip(
+          key: ValueKey('custom-folder-$name'),
+          label: Text(name),
+          selected: _custom == name,
+          showCheckmark: false,
+          side: BorderSide.none,
+          shape: const StadiumBorder(),
+          onSelected: (_) => setState(() {
+            _custom = name;
+            _selected.clear();
+          }),
+        ),
+      );
+
+  Widget _archiveRow(List<Chat> archived) {
+    final c = context.tg;
+    final unread = archived.where((c) => c.unread > 0).length;
+    return InkWell(
+      key: const ValueKey('archive-row'),
+      onTap: () => push(context, const ArchiveScreen()),
+      child: Row(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(11, 9, 13, 9),
+          child: CircleAvatar(
+              radius: 26,
+              backgroundColor: c.unreadMuted,
+              child: const Icon(Icons.archive_rounded, color: Colors.white)),
+        ),
+        Expanded(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 71),
+            padding: const EdgeInsets.fromLTRB(0, 9, 14, 7),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider, width: 0.5))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Archived Chats', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 5),
+              Row(children: [
+                Expanded(
+                  child: Text(archived.map((c) => c.title).join(', '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, color: c.secondaryText)),
+                ),
+                if (unread > 0) CountBadge(unread, muted: true),
+              ]),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _row(Chat chat) {
+    final selecting = _selected.isNotEmpty;
+    final cell = ChatCell(
+      chat: chat,
+      selected: _selected.contains(chat.id),
+      onTap: () => selecting ? _toggle(chat.id) : push(context, ChatScreen(chatId: chat.id)),
+      onLongPress: () => _toggle(chat.id),
+    );
+    return Dismissible(
+      key: ValueKey('chat-${chat.id}'),
+      direction: selecting ? DismissDirection.none : DismissDirection.endToStart,
+      background: const SizedBox(),
+      secondaryBackground: Container(
+        color: context.tg.accent,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(widget.archived ? Icons.unarchive_rounded : Icons.archive_rounded, color: Colors.white),
+          Text(widget.archived ? 'Unarchive' : 'Archive',
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+      onDismissed: (_) => _move([chat.id]),
+      child: cell,
+    );
+  }
+
+  Widget _empty() {
+    if (widget.archived) {
+      return const EmptyState(
+          icon: Icons.archive_outlined,
+          title: 'No archived chats',
+          message: 'Swipe a chat left in the chat list to archive it.');
+    }
+    if (_custom == null && _folder == ChatFolder.all) {
+      return const EmptyState(
+          icon: Icons.forum_outlined,
+          title: 'No chats yet',
+          message: 'Tap the pencil button to write your first message.');
+    }
+    return EmptyState(
+        icon: Icons.folder_open,
+        title: 'No chats in ${_custom ?? _folder.label}',
+        message: 'Chats that match this folder will appear here.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    if (_custom != null && !chatFolders(store).contains(_custom)) _custom = null;
+    final custom = widget.archived ? null : _custom;
+    final chats = custom != null
+        ? folderChats(store, custom)
+        : store
+            .visibleChats(archived: widget.archived)
+            .where((c) => widget.archived || _folder.includes(c))
+            .toList();
+    _selected.retainAll({for (final c in chats) c.id});
+    final chosen = chats.where((c) => _selected.contains(c.id)).toList();
+    final archived = !widget.archived && custom == null && _folder == ChatFolder.all
+        ? store.visibleChats(archived: true)
+        : const <Chat>[];
+    final header = archived.isEmpty ? 0 : 1;
+
+    return PopScope(
+      canPop: _selected.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(_selected.clear);
+      },
+      child: Scaffold(
+        appBar: chosen.isEmpty ? _mainBar() : _selectionBar(chosen),
+        floatingActionButton: widget.archived || chosen.isNotEmpty
+            ? null
+            : FloatingActionButton(
+                heroTag: null,
+                tooltip: 'New message',
+                shape: const CircleBorder(),
+                backgroundColor: context.tg.accent,
+                foregroundColor: Colors.white,
+                onPressed: () => push(context, const NewMessageScreen()),
+                child: const Icon(Icons.edit),
+              ),
+        body: Column(children: [
+          if (!widget.archived) ...[
+            _searchField(),
+            const StoriesRow(),
+            _folderTabs(),
+          ],
+          Expanded(
+            child: chats.isEmpty && header == 0
+                ? _empty()
+                : ListView.builder(
+                    controller: widget.controller,
+                    itemCount: chats.length + header,
+                    itemBuilder: (_, i) => i < header ? _archiveRow(archived) : _row(chats[i - header]),
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
