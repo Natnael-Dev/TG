@@ -2,7 +2,7 @@
 
 | Phase | State |
 |---|---|
-| 1 Repository setup | Done, except renaming the repo to TG (the session cannot change repo settings) |
+| 1 Repository setup | Done |
 | 2 Research | First pass done (FEATURE_MATRIX.md, DESIGN_SYSTEM.md). No reference screenshots yet |
 | 3 Architecture | Done (ARCHITECTURE.md, DECISIONS.md) |
 | 4 Core implementation | Done for the main flows |
