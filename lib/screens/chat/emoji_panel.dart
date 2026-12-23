@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../theme/tg_theme.dart';
@@ -53,7 +55,8 @@ class _EmojiPanelState extends State<EmojiPanel> {
     return Material(
       color: context.tg.surface,
       child: SizedBox(
-        height: EmojiPanel.height,
+        // Leaves room for the composer on short (landscape) screens.
+        height: math.min(EmojiPanel.height, MediaQuery.sizeOf(context).height * 0.45),
         child: Column(children: [
           Expanded(
             child: CustomScrollView(key: ValueKey(_tab), slivers: [

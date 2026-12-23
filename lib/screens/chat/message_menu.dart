@@ -132,7 +132,10 @@ class _ReactionBarState extends State<_ReactionBar> {
                     width: 37 * 8,
                     child: Wrap(children: [for (final r in [...quickReactions, ..._moreReactions]) _emoji(r)]),
                   )
-                : Row(mainAxisSize: MainAxisSize.min, children: [
+                // Shrinks on narrow phones.
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
                     for (final r in quickReactions) _emoji(r),
                     IconButton(
                       tooltip: 'More reactions',
@@ -141,7 +144,7 @@ class _ReactionBarState extends State<_ReactionBar> {
                       icon: const Icon(Icons.expand_more),
                       onPressed: () => setState(() => _expanded = true),
                     ),
-                  ]),
+                  ])),
           ),
         ),
       );

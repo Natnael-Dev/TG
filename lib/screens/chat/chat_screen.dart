@@ -35,6 +35,7 @@ class _ChatScreenState extends State<ChatScreen> {
   late final AppLifecycleListener _lifecycle;
 
   late AppStore _store;
+  Chat? _opened;
   bool _ready = false;
   String? _previousOpen;
   String? _replyTo, _editing, _highlight, _unreadFrom;
@@ -61,7 +62,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _ready = true;
     _previousOpen = _store.openChatId;
     _store.openChatId = _id;
-    final c = _store.chat(_id);
+    final c = _opened = _store.chat(_id);
     if (c == null) return;
     _input.text = c.draft;
     _lastId = c.last?.id;
@@ -82,7 +83,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final draft = _editing == null ? _input.text.trim() : _draftBeforeEdit;
     if (store.openChatId == _id) store.openChatId = _previousOpen;
     // Listeners must not be notified while the tree is being torn down.
-    Future.microtask(() => store.setDraft(_id, draft));
+    // Skipped if the chat was replaced meanwhile (log out resets the data).
+    final opened = _opened;
+    Future.microtask(() {
+      if (identical(store.chat(_id), opened)) store.setDraft(_id, draft);
+    });
     _lifecycle.dispose();
     _input.dispose();
     _focus.dispose();
@@ -444,7 +449,8 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       case 'delete':
         if (await confirm(context, title: 'Delete chat', message: 'Delete ${c.title}?') && mounted) {
-          Navigator.maybePop(context);
+          // Not maybePop: an open emoji panel would swallow it.
+          Navigator.pop(context);
           _store.deleteChat(_id);
         }
     }
@@ -531,12 +537,13 @@ class _ChatScreenState extends State<ChatScreen> {
           _jumpTo(m.id);
           setState(() => _pin = i + 1);
         },
-        child: SizedBox(
-          height: 50,
+        // Grows with large text.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 50),
           child: Row(children: [
             const SizedBox(width: 14),
             // One segment per pinned message.
-            Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Column(mainAxisSize: MainAxisSize.min, children: [
               for (var k = pins.length - 1; k >= 0; k--)
                 if (pins.length <= 4 || (k - i).abs() < 3)
                   Container(
@@ -549,7 +556,7 @@ class _ChatScreenState extends State<ChatScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(pins.length == 1 ? 'Pinned Message' : 'Pinned Message #${pins.length - i}',

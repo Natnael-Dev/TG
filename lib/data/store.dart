@@ -71,6 +71,10 @@ class AppStore extends ChangeNotifier {
       wallpaper = j['wallpaper'];
       seenStories.addAll(List<String>.from(j['seenStories'] ?? const []));
       toggles.addAll(Map<String, bool>.from(j['toggles']));
+      // Delivery timers do not survive a restart.
+      for (final m in chats.expand((c) => c.messages)) {
+        if (m.status == MessageStatus.sending) m.status = MessageStatus.sent;
+      }
     } catch (e) {
       // Corrupt or outdated state: start over instead of failing to launch.
       debugPrint('Discarding saved state: $e');
@@ -159,13 +163,17 @@ class AppStore extends ChangeNotifier {
       return;
     }
     if (blocked.contains(c.contactId)) return;
+    // The chat may be deleted, or the peer blocked, while a timer is pending.
+    bool gone() => !chats.contains(c) || blocked.contains(c.contactId);
     _later(900, () {
+      if (gone()) return;
       status(MessageStatus.read);
       typing.add(c.id);
       notifyListeners();
     });
     _later(2400, () {
       typing.remove(c.id);
+      if (gone()) return notifyListeners();
       const replies = ['Got it 👍', 'Sounds good!', 'Let me check and get back to you.', 'Haha, nice', 'Sure, why not?'];
       c.messages.add(Message(
           id: newId(),
@@ -298,6 +306,7 @@ class AppStore extends ChangeNotifier {
 
   void setBlocked(String contactId, bool value) {
     value ? blocked.add(contactId) : blocked.remove(contactId);
+    if (value) typing.removeWhere((id) => chat(id)?.contactId == contactId);
     _changed();
   }
 

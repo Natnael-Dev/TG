@@ -42,6 +42,15 @@ class _LockableState extends State<_Lockable> {
   late final AppLifecycleListener _lifecycle;
   bool _locked = false;
 
+  /// Set until the launch passcode is entered, so no content flashes first.
+  bool? _covered;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _covered ??= passcodeEnabled(context.store);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -52,8 +61,16 @@ class _LockableState extends State<_Lockable> {
   Future<void> _lock() async {
     if (!mounted || _locked || !passcodeEnabled(context.store)) return;
     _locked = true;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PasscodeLockScreen()));
+    // Snack bars would show (and stay tappable) on top of the lock.
+    ScaffoldMessenger.of(context).clearSnackBars();
+    // No transition: the app must not be visible or ticking during one.
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      pageBuilder: (_, _, _) => const PasscodeLockScreen(),
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+    ));
     _locked = false;
+    if (mounted && _covered == true) setState(() => _covered = false);
   }
 
   @override
@@ -63,5 +80,6 @@ class _LockableState extends State<_Lockable> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) =>
+      _covered == true ? ColoredBox(color: Theme.of(context).scaffoldBackgroundColor) : widget.child;
 }

@@ -287,7 +287,12 @@ class _CodeScreenState extends State<CodeScreen> {
               _focus.requestFocus();
               SystemChannels.textInput.invokeMethod<void>('TextInput.show');
             },
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            // Shrinks on narrow phones.
+            child: Center(
+              heightFactor: 1,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
               for (var i = 0; i < codeLength; i++)
                 Container(
                   width: 46,
@@ -303,7 +308,7 @@ class _CodeScreenState extends State<CodeScreen> {
                   child: Text(i < text.length ? text[i] : '',
                       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
                 ),
-            ]),
+            ]))),
           ),
         ]),
         const SizedBox(height: 28),

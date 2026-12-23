@@ -135,7 +135,7 @@ class _TabBar extends StatelessWidget {
                       height: 27,
                       child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
                         Icon(icons[i], size: 25, color: i == index ? context.tg.accent : context.tg.text),
-                        if (i == 0 && unread > 0)
+                        if (i == 0 && unread > 0 && store.toggle('notify.badge'))
                           Positioned(
                             left: 16,
                             top: -1,

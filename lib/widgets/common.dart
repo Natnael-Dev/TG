@@ -158,8 +158,10 @@ class EmptyState extends StatelessWidget {
   final String? message;
 
   @override
+  // Scrolls when a small screen, large text or the keyboard leaves no room.
   Widget build(BuildContext context) => Center(
-        child: Padding(
+        child: SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, size: 72, color: context.tg.secondaryText.withValues(alpha: 0.6)),

@@ -130,7 +130,11 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
     if (_closing) return;
     _closing = true;
     _progress.stop();
-    Navigator.of(context).pop();
+    // Only ever remove this route: a plain pop() when the last story ends could
+    // close whatever is on top, such as the passcode lock.
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context)!;
+    route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
   }
 
   void _send() {

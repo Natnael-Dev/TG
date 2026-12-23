@@ -50,7 +50,7 @@ class ChatSettingsScreen extends StatelessWidget {
         const SectionHeader('Chat background'),
         Padding(
           padding: const EdgeInsets.fromLTRB(21, 4, 21, 14),
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          child: Wrap(alignment: WrapAlignment.spaceBetween, runSpacing: 10, children: [
             for (final w in wallpapers.entries)
               _Swatch(
                 label: w.key,
