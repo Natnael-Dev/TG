@@ -29,6 +29,10 @@ class AppStore extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   bool signedIn = false;
   double textSize = 16;
+
+  /// Chat background colour (ARGB); null follows the theme.
+  int? wallpaper;
+  final Set<String> seenStories = {};
   final Set<String> blocked = {};
   final Map<String, bool> toggles = {};
 
@@ -63,6 +67,8 @@ class AppStore extends ChangeNotifier {
       signedIn = j['signedIn'];
       textSize = (j['textSize'] as num).toDouble();
       blocked.addAll(List<String>.from(j['blocked']));
+      wallpaper = j['wallpaper'];
+      seenStories.addAll(List<String>.from(j['seenStories'] ?? const []));
       toggles.addAll(Map<String, bool>.from(j['toggles']));
     } catch (e) {
       // Corrupt or outdated state: start over instead of failing to launch.
@@ -84,6 +90,8 @@ class AppStore extends ChangeNotifier {
           'signedIn': signedIn,
           'textSize': textSize,
           'blocked': blocked.toList(),
+          'wallpaper': wallpaper,
+          'seenStories': seenStories.toList(),
           'toggles': toggles,
         }));
   }
@@ -315,6 +323,23 @@ class AppStore extends ChangeNotifier {
     _changed();
   }
 
+  void setWallpaper(int? argb) {
+    wallpaper = argb;
+    _changed();
+  }
+
+  void markStorySeen(String contactId) {
+    if (seenStories.add(contactId)) _changed();
+  }
+
+  void clearAllHistory() {
+    for (final c in chats) {
+      c.messages.clear();
+      c.unread = 0;
+    }
+    _changed();
+  }
+
   void updateProfile({String? name, String? username, String? bio}) {
     me.name = name ?? me.name;
     me.username = username ?? me.username;
@@ -337,6 +362,8 @@ class AppStore extends ChangeNotifier {
     signedIn = false;
     blocked.clear();
     toggles.clear();
+    seenStories.clear();
+    wallpaper = null;
     me = Contact(id: 'me', name: 'You', phone: '+1 555 0100', username: 'demo_user');
     _seed();
     _changed();

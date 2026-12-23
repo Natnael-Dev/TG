@@ -11,6 +11,7 @@ import 'models.dart';
           String? sender,
           int seed = 0,
           int duration = 0,
+          int views = 0,
           List<String>? options,
           List<int>? votes,
           Map<String, int>? reactions,
@@ -24,6 +25,7 @@ import 'models.dart';
           senderName: sender,
           seed: seed,
           duration: duration,
+          views: views,
           options: options,
           votes: votes,
           reactions: reactions,
@@ -60,8 +62,8 @@ import 'models.dart';
       msg(20, 'I can drive four people', sender: 'Daniel Okafor'),
     ]),
     Chat(id: 'ch1', title: 'Daily Science', kind: ChatKind.channel, memberCount: 18400, verified: true, description: 'One interesting fact a day.', messages: [
-      msg(1600, 'Octopuses have three hearts.', reactions: {'🔥': 214, '👍': 530}),
-      msg(160, 'A day on Venus is longer than its year.', type: MessageType.photo, seed: 11, reactions: {'🤯': 98}),
+      msg(1600, 'Octopuses have three hearts.', views: 48200, reactions: {'🔥': 214, '👍': 530}),
+      msg(160, 'A day on Venus is longer than its year.', type: MessageType.photo, seed: 11, views: 12100, reactions: {'🤯': 98}),
     ]),
     Chat(id: 'h2', title: 'Ben Carter', contactId: 'c2', messages: [
       msg(520, 'Can you send me the slides?'),

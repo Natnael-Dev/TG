@@ -55,6 +55,7 @@ class Message {
     this.pinned = false,
     this.seed = 0,
     this.duration = 0,
+    this.views = 0,
     List<String>? options,
     List<int>? votes,
     this.myVote,
@@ -82,6 +83,9 @@ class Message {
 
   /// Voice length in seconds.
   final int duration;
+
+  /// Channel post view count.
+  final int views;
   final List<String> options;
   final List<int> votes;
   int? myVote;
@@ -112,6 +116,7 @@ class Message {
         'pinned': pinned,
         'seed': seed,
         'duration': duration,
+        'views': views,
         'options': options,
         'votes': votes,
         'myVote': myVote,
@@ -133,6 +138,7 @@ class Message {
         pinned: j['pinned'] ?? false,
         seed: j['seed'] ?? 0,
         duration: j['duration'] ?? 0,
+        views: j['views'] ?? 0,
         options: List<String>.from(j['options'] ?? const []),
         votes: List<int>.from(j['votes'] ?? const []),
         myVote: j['myVote'],
