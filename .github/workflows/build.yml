@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # publishes the test APK as a release
 
 jobs:
   android:
@@ -31,3 +31,12 @@ jobs:
         with:
           name: tg-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Publish test APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk TG.apk
+          gh release create "build-${{ github.run_number }}" TG.apk --prerelease \
+            --target "$GITHUB_SHA" --title "TG test build ${{ github.run_number }}" \
+            --notes "Debug-signed test build. Local simulation; not connected to Telegram."
