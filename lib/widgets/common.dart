@@ -12,8 +12,9 @@ const _avatarGradients = [
   [Color(0xFFFF8AAC), Color(0xFFD95574)],
 ];
 
-List<Color> avatarColors(String id) =>
-    _avatarGradients[id.codeUnits.fold<int>(0, (a, b) => a + b) % _avatarGradients.length];
+List<Color> avatarColors(String id) => id == 'saved'
+    ? const [Color(0xFF69BDF9), Color(0xFF409FE1)]
+    : _avatarGradients[id.codeUnits.fold<int>(0, (a, b) => a + b) % _avatarGradients.length];
 
 String initials(String name) {
   final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
@@ -172,6 +173,9 @@ class AppStore extends ChangeNotifier {
           text: replies[c.messages.length % replies.length],
           senderName: c.kind == ChatKind.group ? 'Ben Carter' : null));
       if (openChatId != c.id) c.unread++;
+      if (!c.muted && toggle('notify.sounds', fallback: false)) {
+        SystemSound.play(SystemSoundType.click);
+      }
       _changed();
     });
   }
@@ -269,6 +273,7 @@ class AppStore extends ChangeNotifier {
         title: title,
         kind: kind,
         memberCount: members,
+        isAdmin: true,
         description: description,
         messages: [
           Message(

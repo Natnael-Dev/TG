@@ -157,6 +157,7 @@ class Chat {
     this.muted = false,
     this.archived = false,
     this.verified = false,
+    this.isAdmin = false,
     this.unread = 0,
     this.draft = '',
     this.memberCount = 0,
@@ -169,6 +170,9 @@ class Chat {
   final ChatKind kind;
   final String? contactId;
   bool pinned, muted, archived, verified;
+
+  /// Whether the local user may post (matters for channels).
+  final bool isAdmin;
   int unread, memberCount;
   final List<Message> messages;
 
@@ -183,6 +187,7 @@ class Chat {
         'muted': muted,
         'archived': archived,
         'verified': verified,
+        'isAdmin': isAdmin,
         'unread': unread,
         'draft': draft,
         'memberCount': memberCount,
@@ -199,6 +204,7 @@ class Chat {
         muted: j['muted'] ?? false,
         archived: j['archived'] ?? false,
         verified: j['verified'] ?? false,
+        isAdmin: j['isAdmin'] ?? false,
         unread: j['unread'] ?? 0,
         draft: j['draft'] ?? '',
         memberCount: j['memberCount'] ?? 0,

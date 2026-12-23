@@ -102,6 +102,7 @@ ThemeData tgTheme(Brightness brightness) {
   return ThemeData(
     brightness: brightness,
     fontFamily: 'Roboto',
+    fontFamilyFallback: const ['TgEmoji'],
     useMaterial3: true,
     colorScheme: ColorScheme.fromSeed(
       seedColor: c.accent,
