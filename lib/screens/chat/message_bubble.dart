@@ -23,8 +23,10 @@ class BubbleActions {
     required this.react,
     required this.vote,
     required this.openVideo,
+    required this.changeTime,
+    required this.download,
   });
-  final ValueChanged<Message> openPhoto, openContact, openVideo;
+  final ValueChanged<Message> openPhoto, openContact, openVideo, changeTime, download;
   final ValueChanged<String> jumpTo;
   final void Function(Message, String) react;
   final void Function(Message, int) vote;
@@ -39,12 +41,19 @@ class MessageBubble extends StatelessWidget {
     required this.lastInGroup,
     required this.actions,
     required this.maxWidth,
+    this.timeKey,
   });
   final Chat chat;
   final Message message;
   final bool joinedAbove, lastInGroup;
   final BubbleActions actions;
   final double maxWidth;
+
+  /// Marks the time, so that taps just beside it count too.
+  final GlobalKey? timeKey;
+
+  /// Widest a photo, map or video gets.
+  static const mediaWidth = 298.0;
 
   bool get _isMedia =>
       message.type == MessageType.photo ||
@@ -74,10 +83,12 @@ class MessageBubble extends StatelessWidget {
     final quoted = m.replyToId == null
         ? null
         : chat.messages.where((x) => x.id == m.replyToId).firstOrNull;
-    final meta = _Meta(chat: chat, message: m, overMedia: _bareMedia);
+    void changeTime() => actions.changeTime(m);
+    final meta = _Meta(
+        chat: chat, message: m, overMedia: _bareMedia, onTap: changeTime, boxKey: timeKey);
 
     Widget pad(Widget child) =>
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: child);
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 11), child: child);
 
     final header = <Widget>[
       if (_showName)
@@ -140,7 +151,7 @@ class MessageBubble extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 2),
                 child: Wrap(spacing: 4, runSpacing: 4, children: reactions),
               ),
-            _Meta(chat: chat, message: m, overMedia: true),
+            _Meta(chat: chat, message: m, overMedia: true, onTap: changeTime, boxKey: timeKey),
           ]);
     }
     // Where the time goes when the content cannot flow around it.
@@ -149,34 +160,43 @@ class MessageBubble extends StatelessWidget {
     final body = <Widget>[...header];
     switch (m.type) {
       case MessageType.photo || MessageType.location || MessageType.video:
-        final width = maxWidth.clamp(0, 270).toDouble();
+        final width = maxWidth.clamp(0, mediaWidth).toDouble();
+        final missing = m.notDownloaded && m.type != MessageType.location;
         final aspect = switch (m.type) {
+          _ when missing => 1.0,
           MessageType.photo => photoAspect(m),
           MessageType.video => 4 / 3,
           _ => 1.8,
         };
+        Widget content = switch (m.type) {
+          MessageType.photo => Hero(tag: 'photo-${m.id}', child: MessagePhoto(m)),
+          MessageType.video => VideoThumb(m),
+          _ => const MapArt(),
+        };
+        if (missing) {
+          content = NotDownloaded(
+              message: m,
+              from: out ? '' : authorName(chat, m),
+              onDownload: () => actions.download(m),
+              child: content);
+        }
         Widget media = SizedBox(
           width: width,
           height: (width / aspect).clamp(120, 330),
           child: GestureDetector(
             key: ValueKey('media-${m.id}'),
-            onTap: switch (m.type) {
-              MessageType.photo => () => actions.openPhoto(m),
-              MessageType.video => () => actions.openVideo(m),
-              _ => () => toast(context, 'Simulated location: no map service is connected'),
-            },
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: switch (m.type) {
-                MessageType.photo => Hero(tag: 'photo-${m.id}', child: MessagePhoto(m)),
-                MessageType.video => VideoThumb(m),
-                _ => const MapArt(),
-              },
-            ),
+            onTap: missing
+                ? null
+                : switch (m.type) {
+                    MessageType.photo => () => actions.openPhoto(m),
+                    MessageType.video => () => actions.openVideo(m),
+                    _ => () => toast(context, 'Simulated location: no map service is connected'),
+                  },
+            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: content),
           ),
         );
         if (_bareMedia) {
-          media = Stack(children: [media, Positioned(right: 6, bottom: 6, child: meta)]);
+          media = Stack(children: [media, Positioned(right: 0, bottom: 0, child: meta)]);
         }
         body.add(Padding(
           padding: EdgeInsets.fromLTRB(2, header.isEmpty ? 0 : 4, 2, 0),
@@ -191,7 +211,12 @@ class MessageBubble extends StatelessWidget {
           body.add(metaRow());
         }
       case MessageType.file:
-        body.add(pad(_FileRow(message: m, accent: accent, textColor: textColor, size: size)));
+        body.add(pad(_FileRow(
+            message: m,
+            accent: accent,
+            textColor: textColor,
+            size: size,
+            onDownload: () => actions.download(m))));
         if (!hasReactions) body.add(metaRow());
       case MessageType.voice:
         body.add(pad(_VoiceRow(key: ValueKey('voice-${m.id}'), message: m, accent: accent)));
@@ -238,7 +263,7 @@ class MessageBubble extends StatelessWidget {
 
     final padding = _bareMedia
         ? const EdgeInsets.all(2)
-        : EdgeInsets.fromLTRB(0, _isMedia && header.isEmpty ? 2 : 6, 0, 6);
+        : EdgeInsets.fromLTRB(0, _isMedia && header.isEmpty ? 2 : 5, 0, 5);
     final column = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,7 +281,7 @@ class MessageBubble extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(
               // Captions wrap to the media width.
-              maxWidth: _isMedia ? maxWidth.clamp(0, 270) + (_bareMedia ? 0 : 4) : maxWidth,
+              maxWidth: _isMedia ? maxWidth.clamp(0, mediaWidth) + (_bareMedia ? 0 : 4) : maxWidth,
               minWidth: 60),
           child: IntrinsicWidth(child: column),
         ),
@@ -267,10 +292,19 @@ class MessageBubble extends StatelessWidget {
 
 /// Edited flag, pin, channel views, time and delivery ticks.
 class _Meta extends StatelessWidget {
-  const _Meta({required this.chat, required this.message, this.overMedia = false});
+  const _Meta(
+      {required this.chat,
+      required this.message,
+      required this.onTap,
+      this.boxKey,
+      this.overMedia = false});
   final Chat chat;
   final Message message;
   final bool overMedia;
+
+  /// Opens the date and time picker.
+  final VoidCallback onTap;
+  final GlobalKey? boxKey;
 
   static String label(Chat chat, Message m) => [
         if (m.edited) 'edited',
@@ -325,10 +359,25 @@ class _Meta extends StatelessWidget {
         ),
       ],
     ]);
-    if (!overMedia) return row;
-    return DecoratedBox(
-      decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(10)),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: row),
+    return GestureDetector(
+      key: ValueKey('time-${m.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: !overMedia
+          ? KeyedSubtree(key: boxKey, child: row)
+          // Padded so the little time pill is easier to hit.
+          : Padding(
+              padding: const EdgeInsets.all(6),
+              child: DecoratedBox(
+                key: boxKey,
+                decoration: BoxDecoration(
+                    // The blurred placeholder is dark enough by itself.
+                    color: m.notDownloaded ? null : const Color(0x66000000),
+                    borderRadius: BorderRadius.circular(10)),
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: row),
+              ),
+            ),
     );
   }
 }
@@ -350,7 +399,8 @@ class _FlowText extends StatelessWidget {
         TextSpan(text: text),
         WidgetSpan(child: SizedBox(width: _Meta.width(context, meta!.chat, meta!.message) + 6, height: 12)),
       ])),
-      Positioned(right: 0, bottom: 0, child: meta!),
+      // Sits a little below the text's baseline.
+      Positioned(right: 0, bottom: -1, child: meta!),
     ]);
   }
 }
@@ -410,7 +460,13 @@ Color _onAccent(BuildContext context) =>
     isDark(context) ? const Color(0xFF2B4764) : Colors.white;
 
 class _FileRow extends StatelessWidget {
-  const _FileRow({required this.message, required this.accent, required this.textColor, required this.size});
+  const _FileRow(
+      {required this.message,
+      required this.accent,
+      required this.textColor,
+      required this.size,
+      required this.onDownload});
+  final VoidCallback onDownload;
   final Message message;
   final Color accent, textColor;
   final double size;
@@ -418,32 +474,43 @@ class _FileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = message;
-    // Sample files have no bytes; their size is made up from the name.
-    final length = m.media == null ? '${120 + m.text.length * 37} KB' : sizeLabel(m.fileSize);
+    final length = m.media == null ? mediaSizeLabel(m) : sizeLabel(m.fileSize);
     final name = m.fileName ?? m.text;
     final ext = name.contains('.') ? name.split('.').last.toUpperCase() : 'FILE';
-    return InkWell(
-      onTap: () => toast(
-          context,
-          m.media == null
-              ? 'Simulated file: there is nothing to download'
-              : Media.resolve(m.media) == null
-                  ? 'This file is missing from the device'
-                  : 'Stored in the app. Opening files is not supported.'),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        _disc(accent, Icon(Icons.insert_drive_file, color: _onAccent(context))),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: size, color: textColor, fontWeight: FontWeight.w500)),
-            Text('$length · $ext', style: TextStyle(fontSize: 13, color: accent)),
+    Widget row(VoidCallback onTap, Widget disc) => InkWell(
+          onTap: onTap,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            disc,
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(fontSize: size, color: textColor, fontWeight: FontWeight.w500)),
+                Text('$length · $ext', style: TextStyle(fontSize: 13, color: accent)),
+              ]),
+            ),
           ]),
-        ),
-      ]),
-    );
+        );
+    if (m.notDownloaded) {
+      return DownloadButton(
+        key: ValueKey('download-${m.id}'),
+        color: context.tg.unread,
+        done: onDownload,
+        builder: row,
+      );
+    }
+    return row(
+        () => toast(
+            context,
+            m.media == null
+                ? 'Simulated file: there is nothing to download'
+                : Media.resolve(m.media) == null
+                    ? 'This file is missing from the device'
+                    : 'Stored in the app. Opening files is not supported.'),
+        _disc(accent, Icon(Icons.insert_drive_file, color: _onAccent(context))));
   }
 }
 

@@ -14,6 +14,7 @@ import 'package:tg/data/store.dart';
 import 'package:tg/screens/chat/chat_screen.dart';
 import 'package:tg/screens/chat/devices.dart';
 import 'package:tg/screens/chat/media_widgets.dart';
+import 'package:tg/screens/chat/sim.dart';
 import 'package:tg/screens/pickers.dart';
 import 'package:tg/screens/settings/passcode.dart';
 import 'package:tg/screens/settings/simulator_screen.dart';
@@ -85,7 +86,8 @@ Future<void> write(WidgetTester t, String s) async {
   await tap(t, find.byKey(const ValueKey('send')));
 }
 
-Future<void> side(WidgetTester t) => tap(t, find.byKey(const ValueKey('sim-side')));
+/// Writes as [who]: 'me' or a contact id.
+Future<void> side(WidgetTester t, String who) => tap(t, find.byKey(ValueKey('side-$who')));
 
 Future<void> attach(WidgetTester t, String entry, {String? tab}) async {
   await tap(t, find.byTooltip('Attach'));
@@ -171,13 +173,13 @@ void main() {
     await tap(t, find.text('OK'));
 
     await write(t, 'hello from me');
-    await side(t);
+    await side(t, store.chat(id)!.contactId!);
     await write(t, 'hello from Zed');
     devices.images = [make('pic.png')];
     await attach(t, 'Photos');
     devices.files = [make('doc.pdf', List.filled(3000, 1))];
     await attach(t, 'Choose a document', tab: 'File');
-    await side(t);
+    await side(t, 'me');
     devices.clip = make('clip.mp4', [1, 2, 3]);
     await attach(t, 'Videos');
     final mic = await t.startGesture(t.getCenter(find.byKey(const ValueKey('mic'))));
@@ -285,8 +287,7 @@ void main() {
     await tap(t, find.byTooltip('Create group'));
     final id = store.chats.last.id;
     await write(t, 'welcome');
-    await side(t);
-    await tap(t, find.text('Ben Carter').last);
+    await side(t, 'c2');
     await write(t, 'ben here');
     await quiet(t);
 
@@ -296,7 +297,7 @@ void main() {
     expect((g.memberCount, g.asSenderId), (3, 'c2'));
     expect((g.last!.senderId, g.last!.senderName), ('c2', 'Ben Carter'));
     await tap(t, find.text('Climbers'));
-    expect(find.text('Sending as Ben'), findsOneWidget);
+    expect(t.widget<SimBar>(find.byType(SimBar)).chat.asSenderId, 'c2');
     expect(text('ben here'), findsOneWidget);
   });
 
@@ -317,7 +318,7 @@ void main() {
     expect(g.memberIds, ['c3', 'c4']);
     expect((g.memberCount, g.asSenderId), (count - 1, null));
     expect(store.calls.where((c) => c.contactId == 'c2'), isEmpty);
-    for (final tab in ['Chats', 'Calls', 'Settings', 'Chats']) {
+    for (final tab in ['Chats', 'Profile', 'Settings', 'Chats']) {
       await tap(t, find.byKey(ValueKey('tab-$tab')));
     }
     expect(find.byKey(const Key('story-c2')), findsNothing);
@@ -345,7 +346,7 @@ void main() {
 
     store = await launch(t);
     expect((store.contacts.length, store.calls.length, store.chats.length), (0, 0, 1));
-    for (final tab in ['Contacts', 'Calls', 'Settings', 'Chats']) {
+    for (final tab in ['Contacts', 'Profile', 'Settings', 'Chats']) {
       await tap(t, find.byKey(ValueKey('tab-$tab')));
     }
     await tap(t, find.byKey(const ValueKey('search-field')));

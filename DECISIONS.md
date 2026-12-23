@@ -15,3 +15,5 @@
 | 11 | Two-sided simulator on the existing screens | The owner asked for Telefun-style control with the UI kept. Controls are added as a sender pill, menu entries and editors. |
 | 12 | Media plugins: image_picker, file_picker, path_provider, record, audioplayers, video_player | Real attachments and voice notes need device access. |
 | 13 | Automatic replies are off unless enabled per chat | The user writes both sides. |
+| 14 | Tabs are Chats, Contacts, Settings, Profile (replaces 7) | The owner's screenshots of real Telegram show this bar. Calls moved to the menus and Settings. |
+| 15 | Header, composer and tab bar follow the owner's Telegram screenshots; colours stay as they were | Keeps the app's identity. |

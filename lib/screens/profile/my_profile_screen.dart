@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,6 +9,7 @@ import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import '../pickers.dart';
 import 'profile_header.dart';
+import 'quick_edit.dart';
 
 class MyProfileScreen extends StatelessWidget {
   const MyProfileScreen({super.key});
@@ -22,8 +24,23 @@ class MyProfileScreen extends StatelessWidget {
     final store = context.store;
     final me = store.me;
     void edit() => push(context, const EditProfileScreen());
-    Widget info(String value, String label, VoidCallback onTap) =>
-        SettingsRow(title: value, subtitle: label, onTap: onTap);
+    void quick([QuickField? focus]) => showQuickEditPerson(context, me.id, focus: focus);
+    Widget info(String value, String label, VoidCallback onTap, {String? copy}) => SettingsRow(
+          title: value,
+          subtitle: label,
+          onTap: onTap,
+          onLongPress: copy == null || copy.isEmpty ? null : () => _copy(context, copy, label),
+          trailing: Icon(Icons.edit_outlined, size: 18, color: context.tg.secondaryText),
+        );
+    Future<void> ask(String title, String initial, void Function(String) save,
+        {TextInputType? keyboard, int? maxLength}) async {
+      final text = await askText(context,
+          title: title, initial: initial, keyboard: keyboard, maxLength: maxLength, action: 'Save');
+      if (text == null) return;
+      save(text.trim());
+      store.saveContact(me);
+    }
+
     void setPhoto(String? photo) {
       me.photo = photo;
       store.saveContact(me);
@@ -39,16 +56,23 @@ class MyProfileScreen extends StatelessWidget {
             premium: me.premium,
             subtitle: myPresenceText(me, store.clock()),
             topPadding: MediaQuery.paddingOf(context).top,
+            onAvatarTap: quick,
             actions: [IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.edit_outlined), onPressed: edit)],
           ),
         ),
         SliverList.list(children: [
           const SectionGap(),
           const SectionHeader('Account'),
-          info(me.phone, 'Phone', () => _copy(context, me.phone, 'Phone number')),
-          info(me.username.isEmpty ? 'None' : '@${me.username}', 'Username',
-              me.username.isEmpty ? edit : () => _copy(context, '@${me.username}', 'Username')),
-          info(me.bio.isEmpty ? 'Add a few words about yourself' : me.bio, 'Bio', edit),
+          info(me.name, 'Name', () => quick(QuickField.name), copy: me.name),
+          info(me.username.isEmpty ? 'None' : '@${me.username}', 'Username', () => quick(QuickField.username),
+              copy: me.username.isEmpty ? null : '@${me.username}'),
+          info(me.phone.isEmpty ? 'None' : me.phone, 'Phone',
+              () => ask('Phone', me.phone, (v) => me.phone = v, keyboard: TextInputType.phone),
+              copy: me.phone),
+          info(me.bio.isEmpty ? 'Add a few words about yourself' : me.bio, 'Bio',
+              () => ask('Bio', me.bio, (v) => me.bio = v, maxLength: maxBioLength),
+              copy: me.bio),
+          info(myPresenceText(me, store.clock()), 'Online status', quick),
           const SectionGap(),
           SettingsRow(
             icon: Icons.add_a_photo_outlined,
@@ -75,9 +99,9 @@ class MyProfileScreen extends StatelessWidget {
 }
 
 /// The local user counts as online until a status is chosen for them.
-bool _meUnset(Contact me) => me.presence == Presence.lastSeen && me.lastSeen == null;
+bool isStatusUnset(Contact me) => me.presence == Presence.lastSeen && me.lastSeen == null;
 
-String myPresenceText(Contact me, DateTime now) => _meUnset(me) ? 'online' : presenceText(me, now);
+String myPresenceText(Contact me, DateTime now) => isStatusUnset(me) ? 'online' : presenceText(me, now);
 
 String? validateName(String v) {
   if (v.trim().isEmpty) return 'Enter your name';
@@ -124,6 +148,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   bool get _isMe => _person!.id == context.store.me.id;
 
+  /// The form as it was opened, to notice edits that leaving would lose.
+  late final List<Object?> _initial;
+
+  List<Object?> get _values =>
+      [_name.text, _username.text, _bio.text, _phone.text, _photo, _presence, _lastSeen, _premium, _verified];
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -138,10 +168,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _bio.text = p.bio;
     _phone.text = p.phone;
     _photo = p.photo;
-    _presence = p.id == store.me.id && _meUnset(p) ? Presence.online : p.presence;
+    _presence = p.id == store.me.id && isStatusUnset(p) ? Presence.online : p.presence;
     _lastSeen = p.lastSeen;
     _premium = p.premium;
     _verified = store.chats.where((c) => c.contactId == p.id).firstOrNull?.verified;
+    _initial = _values;
   }
 
   @override
@@ -226,13 +257,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           appBar: AppBar(),
           body: const EmptyState(icon: Icons.person_off_outlined, title: 'This contact was deleted'));
     }
-    return Scaffold(
+    return UnsavedGuard(
+      dirty: !listEquals(_initial, _values),
+      onSave: _save,
+      child: Scaffold(
       appBar: AppBar(
         title: Text(_isMe ? 'Edit Profile' : 'Edit Contact'),
         actions: [IconButton(tooltip: 'Save', icon: const Icon(Icons.check), onPressed: _save)],
       ),
       body: Form(
         key: _form,
+        onChanged: () => setState(() {}),
         // Not a lazy list: every field has to exist to be validated.
         child: SingleChildScrollView(
           padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
@@ -272,6 +307,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ]),
         ),
       ),
-    );
+    ));
   }
 }

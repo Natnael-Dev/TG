@@ -48,17 +48,18 @@ class _WallpaperPainter extends CustomPainter {
     }
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3
+      ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round
       ..color = dark ? const Color(0x0FFFFFFF) : const Color(0x1F2F4A1E);
     final random = Random(7);
-    const cell = 58.0;
+    const cell = 46.0;
     for (var y = 0.0; y < size.height + cell; y += cell) {
       for (var x = 0.0; x < size.width + cell; x += cell) {
         canvas.save();
         canvas.translate(x + random.nextDouble() * 20 - 10, y + random.nextDouble() * 20 - 10);
         canvas.rotate(random.nextDouble() * 1.4 - 0.7);
-        _doodle(canvas, random.nextInt(6), paint);
+        canvas.scale(0.85);
+        _doodle(canvas, random.nextInt(10), paint);
         canvas.restore();
       }
     }
@@ -104,6 +105,36 @@ class _WallpaperPainter extends CustomPainter {
       case 4: // bubble
         c.drawCircle(Offset.zero, 7, p);
         c.drawCircle(const Offset(10, -9), 2.5, p);
+      case 5: // heart
+        c.drawPath(
+            Path()
+              ..moveTo(0, 9)
+              ..cubicTo(-18, -3, -7, -15, 0, -5)
+              ..cubicTo(7, -15, 18, -3, 0, 9),
+            p);
+      case 6: // handheld game
+        c.drawRRect(RRect.fromLTRBR(-9, -13, 9, 13, const Radius.circular(3)), p);
+        c.drawRect(const Rect.fromLTRB(-6, -10, 6, 0), p);
+        c.drawLine(const Offset(-6, 6), const Offset(-2, 6), p);
+        c.drawLine(const Offset(-4, 4), const Offset(-4, 8), p);
+        c.drawCircle(const Offset(4, 6), 1.8, p);
+      case 7: // ball
+        c.drawCircle(Offset.zero, 11, p);
+        c.drawLine(const Offset(-11, 0), const Offset(11, 0), p);
+        c.drawArc(const Rect.fromLTWH(-18, -11, 14, 22), -1.2, 2.4, false, p);
+        c.drawArc(const Rect.fromLTWH(4, -11, 14, 22), pi - 1.2, 2.4, false, p);
+      case 8: // crown
+        c.drawPath(
+            Path()
+              ..moveTo(-11, 8)
+              ..lineTo(-13, -7)
+              ..lineTo(-5, 0)
+              ..lineTo(0, -10)
+              ..lineTo(5, 0)
+              ..lineTo(13, -7)
+              ..lineTo(11, 8)
+              ..close(),
+            p);
       default: // wave
         c.drawPath(
             Path()
@@ -231,7 +262,7 @@ class BubblePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const big = Radius.circular(17), small = Radius.circular(6);
+    const big = Radius.circular(16), small = Radius.circular(6);
     // Drawn as an outgoing bubble (tail on the right), mirrored for incoming.
     canvas.save();
     if (!outgoing) {
@@ -350,4 +381,41 @@ class _TypingBubbleState extends State<TypingBubble> with SingleTickerProviderSt
           color: context.tg.secondaryText.withValues(alpha: 0.5 + 0.5 * lift)),
     );
   }
+}
+
+/// The composer's sticker button: a face on a sheet with a turned-up corner.
+class StickerIconPainter extends CustomPainter {
+  StickerIconPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = color;
+    canvas.drawPath(
+        Path()
+          ..moveTo(14, 22)
+          ..lineTo(8, 22)
+          ..cubicTo(4, 22, 2, 20, 2, 16)
+          ..lineTo(2, 8)
+          ..cubicTo(2, 4, 4, 2, 8, 2)
+          ..lineTo(16, 2)
+          ..cubicTo(20, 2, 22, 4, 22, 8)
+          ..lineTo(22, 14)
+          ..cubicTo(17, 14, 14, 17, 14, 22)
+          ..lineTo(22, 14),
+        line);
+    final dot = Paint()..color = color;
+    canvas.drawCircle(const Offset(8.3, 9), 1.5, dot);
+    canvas.drawCircle(const Offset(15.7, 9), 1.5, dot);
+    canvas.drawArc(const Rect.fromLTWH(8, 9, 8, 7), 0.45, 2.24, false, line);
+  }
+
+  @override
+  bool shouldRepaint(StickerIconPainter old) => old.color != color;
 }

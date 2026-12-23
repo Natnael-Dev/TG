@@ -9,6 +9,8 @@ import 'package:tg/screens/contacts/add_contact_screen.dart';
 import 'package:tg/screens/contacts/contact_widgets.dart';
 import 'package:tg/screens/home/chat_list.dart';
 import 'package:tg/screens/home/home_screen.dart';
+import 'package:tg/screens/settings/chat_folders_screen.dart';
+import 'package:tg/screens/settings/passcode.dart';
 import 'package:tg/screens/search/search_screen.dart';
 
 import '../golden/support.dart';
@@ -42,9 +44,14 @@ void main() {
     await settle(t);
     expect(find.text('Invite Friends'), findsOneWidget);
     expect(find.byKey(const ValueKey('add-contact')), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('tab-Calls')));
+    await t.tap(find.byKey(const ValueKey('tab-Settings')));
     await settle(t);
-    expect(find.byTooltip('New call'), findsOneWidget);
+    expect(find.text('Recent Calls'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('tab-Profile')));
+    await settle(t);
+    expect(find.text('Set Profile Photo'), findsOneWidget);
+    // A tab root has nowhere to go back to.
+    expect(find.byType(BackButton), findsNothing);
     await t.tap(find.byKey(const ValueKey('tab-Chats')));
     await settle(t);
     expect(find.text('Weekend Hikers'), findsOneWidget);
@@ -53,14 +60,17 @@ void main() {
   testWidgets('drawer switches tabs and night mode; search field opens search', (t) async {
     final store = testStore();
     await pumpScreen(t, const HomeScreen(), store: store);
-    await t.tap(find.byTooltip('Toggle night mode'));
+    await t.tap(find.byTooltip('More options'));
+    await settle(t);
+    await t.tap(find.text('Night Mode'));
+    await settle(t);
     expect(store.themeMode, ThemeMode.dark);
     await t.tap(find.byTooltip('Open menu'));
     await settle(t);
     await t.tap(find.text('Calls').last);
     await settle(t);
     expect(find.byTooltip('New call'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('tab-Chats')));
+    await t.pageBack();
     await settle(t);
     await t.tap(find.byTooltip('Open menu'));
     await settle(t);
@@ -148,10 +158,11 @@ void main() {
   testWidgets('add contact validates then saves', (t) async {
     final store = testStore();
     await pumpScreen(t, const AddContactScreen(), store: store);
+    await t.enterText(find.byKey(const ValueKey('phone')), '12');
     await t.tap(find.byTooltip('Save'));
     await settle(t);
     expect(find.text('Enter a first name'), findsOneWidget);
-    expect(find.text('Enter a phone number'), findsOneWidget);
+    expect(find.text('Enter a valid phone number'), findsOneWidget);
     await t.enterText(find.byKey(const ValueKey('first-name')), 'Gina');
     await t.enterText(find.byKey(const ValueKey('phone')), '+1 555 0199');
     await t.tap(find.byTooltip('Save'));
@@ -232,5 +243,109 @@ void main() {
     await t.tap(find.text('Clear'));
     await settle(t);
     expect(find.text('No calls yet'), findsOneWidget);
+  });
+
+  testWidgets('the top bar is titled by the folder and offers lock, folders and calls', (t) async {
+    final store = testStore();
+    await pumpScreen(t, const HomeScreen(), store: store);
+    Text title() => t.widget<Text>(find.byKey(const ValueKey('home-title')));
+    expect(title().data, 'TG');
+    await t.tap(find.byKey(const ValueKey('folder-groups')));
+    await settle(t);
+    expect(title().data, 'Groups');
+
+    await t.tap(find.byTooltip('Chat folders'));
+    await settle(t);
+    expect(find.byType(ChatFoldersScreen), findsOneWidget);
+    await t.pageBack();
+    await settle(t);
+
+    await t.tap(find.byTooltip('More options'));
+    await settle(t);
+    await t.tap(find.text('Mark all as read'));
+    await settle(t);
+    expect(store.chats.where((c) => !c.archived && c.unread > 0), isEmpty);
+    await t.tap(find.byTooltip('More options'));
+    await settle(t);
+    await t.tap(find.text('Calls'));
+    await settle(t);
+    expect(find.byType(CallsScreen), findsOneWidget);
+  });
+
+  testWidgets('the lock button sets a passcode, then locks', (t) async {
+    final store = testStore();
+    await pumpScreen(t, const HomeScreen(), store: store);
+    Future<void> enter() async {
+      for (final d in ['1', '2', '3', '4']) {
+        await t.tap(find.widgetWithText(TextButton, d));
+        await t.pump();
+      }
+      await settle(t);
+    }
+
+    await t.tap(find.byTooltip('Lock app'));
+    await settle(t);
+    await t.tap(find.text('Set passcode'));
+    await settle(t);
+    await enter();
+    await enter();
+    expect(passcodeOf(store), '1234');
+    await t.tap(find.byTooltip('Lock app'));
+    await settle(t);
+    expect(find.byType(PasscodeLockScreen), findsOneWidget);
+    await enter();
+    expect(find.byType(PasscodeLockScreen), findsNothing);
+  });
+
+  testWidgets('the bottom bar is a centred pill that fits narrow phones', (t) async {
+    await pumpScreen(t, const HomeScreen());
+    for (final width in [320.0, 360.0, 390.0]) {
+      t.view.physicalSize = Size(width * 2, 1400);
+      await settle(t);
+      expect(t.takeException(), isNull);
+      final bar = t.getRect(find.byKey(const ValueKey('tab-bar')));
+      expect(bar.height, 54);
+      expect(bar.center.dx, width / 2);
+      expect(bar.width, width == 390 ? 328 : width - 52);
+    }
+  });
+
+  testWidgets('change dates moves a whole conversation and can be undone', (t) async {
+    final store = testStore();
+    await pumpScreen(t, const HomeScreen(), store: store);
+    final before = [for (final m in store.chat('g1')!.messages) m.time];
+    await t.longPress(find.text('Weekend Hikers'));
+    await settle(t);
+    await t.tap(find.byTooltip('Chat actions'));
+    await settle(t);
+    await t.tap(find.text('Change dates'));
+    await settle(t);
+    await t.tap(find.descendant(of: find.byType(DatePickerDialog), matching: find.text('10')));
+    await t.tap(find.text('OK'));
+    await settle(t);
+    expect([for (final m in store.chat('g1')!.messages) m.time], [for (final d in before) addDays(d, -5)]);
+    await t.tap(find.text('Undo'));
+    await settle(t);
+    expect([for (final m in store.chat('g1')!.messages) m.time], before);
+  });
+
+  testWidgets('a new contact needs no phone and can be messaged from the toast', (t) async {
+    final store = testStore();
+    await pumpScreen(t, const HomeScreen(), store: store);
+    await t.tap(find.byKey(const ValueKey('tab-Contacts')));
+    await settle(t);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('add-contact')), 200,
+        scrollable: find.byType(Scrollable).last);
+    await t.drag(find.byType(ListView).last, const Offset(0, -200));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('add-contact')));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('first-name')), 'Gina');
+    await t.tap(find.byTooltip('Save'));
+    await settle(t);
+    expect(store.contacts.last.name, 'Gina');
+    await t.tap(find.text('Message'));
+    await settle(t);
+    expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chatId, store.chats.last.id);
   });
 }

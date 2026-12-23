@@ -4,6 +4,7 @@ import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
+import '../calls/calls_screen.dart';
 import '../chat/chat_screen.dart';
 import '../compose/new_message_screen.dart';
 import '../compose/new_person_screen.dart';
@@ -58,7 +59,9 @@ class _HomeDrawer extends StatelessWidget {
       backgroundColor: context.tg.background,
       shape: const RoundedRectangleBorder(),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
+        GestureDetector(
+          onTap: () => tab(3),
+          child: Container(
           padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 26, 20, 18),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
@@ -74,7 +77,7 @@ class _HomeDrawer extends StatelessWidget {
             Text(me.username.isEmpty ? me.phone : '@${me.username}',
                 style: const TextStyle(color: Color(0xE0FFFFFF), fontSize: 14)),
           ]),
-        ),
+        )),
         Expanded(
           child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
             if (saved != null)
@@ -83,8 +86,8 @@ class _HomeDrawer extends StatelessWidget {
             item(Icons.group_outlined, 'New Group', () => go(const NewGroupScreen())),
             item(Icons.campaign_outlined, 'New Channel', () => go(const NewChannelScreen())),
             item(Icons.person_outline, 'Contacts', () => tab(1)),
-            item(Icons.call_outlined, 'Calls', () => tab(2)),
-            item(Icons.settings_outlined, 'Settings', () => tab(3)),
+            item(Icons.call_outlined, 'Calls', () => go(const CallsScreen())),
+            item(Icons.settings_outlined, 'Settings', () => tab(2)),
             item(Icons.nightlight_outlined, 'Night Mode', () => toggleNightMode(context),
                 trailing: Switch(value: dark, onChanged: (_) => toggleNightMode(context))),
           ]),

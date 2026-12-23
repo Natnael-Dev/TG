@@ -53,7 +53,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
   @override
   Widget build(BuildContext context) {
     final chat = context.store.chat(widget.chatId);
-    final photos = chat?.messages.where((m) => m.type == MessageType.photo).toList() ?? [];
+    final photos = chat?.messages.where((m) => m.type == MessageType.photo && !m.notDownloaded).toList() ?? [];
     if (photos.isEmpty) return const Scaffold(backgroundColor: Colors.black);
     if (_pages == null) {
       _index = photos.indexWhere((m) => m.id == widget.messageId).clamp(0, photos.length - 1);

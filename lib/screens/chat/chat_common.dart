@@ -18,7 +18,10 @@ class EmojiText extends StatelessWidget {
     // Through the theme, because every Material resets the default text style.
     final theme = Theme.of(context);
     return Theme(
-      data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: emojiFallback)),
+      data: theme.copyWith(
+          // Telegram sets text without extra letter spacing.
+          textTheme: theme.textTheme
+              .apply(fontFamilyFallback: emojiFallback, letterSpacingFactor: 0)),
       child: child,
     );
   }
@@ -27,6 +30,51 @@ class EmojiText extends StatelessWidget {
 const quickReactions = ['👍', '❤️', '🔥', '🎉', '😂', '😢', '🤯'];
 
 bool isDark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
+
+const _months = [
+  'January', 'February', 'March', 'April', 'May', 'June', //
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/// Date pill text: "Today", "Yesterday", "October 29" or "October 29, 2025".
+/// Days in the future are always written out.
+String separatorLabel(DateTime t, DateTime now) {
+  final days = daysBetween(t, now);
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  final base = '${_months[t.month - 1]} ${t.day}';
+  return t.year == now.year ? base : '$base, ${t.year}';
+}
+
+/// Fill of the floating header, bars and composer.
+Color pillColor(BuildContext context) =>
+    isDark(context) ? const Color(0xF2212C38) : const Color(0xF7FFFFFF);
+
+/// A floating rounded surface over the wallpaper.
+class FloatingPill extends StatelessWidget {
+  const FloatingPill({super.key, required this.child, this.radius = 22});
+  final Widget child;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: BorderSide(color: isDark(context) ? const Color(0x14FFFFFF) : const Color(0x0F000000)),
+    );
+    return DecoratedBox(
+      decoration: ShapeDecoration(shape: shape, shadows: const [
+        BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1)),
+      ]),
+      child: Material(
+        color: pillColor(context),
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+}
 
 /// Toast that sits above the composer.
 void chatToast(BuildContext context, IconData icon, String text) {

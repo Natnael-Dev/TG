@@ -8,6 +8,7 @@ import '../../widgets/common.dart';
 import '../calls/call_screen.dart';
 import '../chat/chat_screen.dart';
 import '../profile/my_profile_screen.dart';
+import '../profile/quick_edit.dart';
 import 'add_contact_screen.dart';
 import 'contact_widgets.dart';
 
@@ -124,6 +125,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
               row(Icons.call_outlined, 'Call', () => push(context, CallScreen(contactId: c.id))),
               row(Icons.videocam_outlined, 'Video call',
                   () => push(context, CallScreen(contactId: c.id, video: true))),
+              row(Icons.bolt_outlined, 'Quick edit', () => showQuickEditPerson(context, c.id)),
               row(Icons.edit_outlined, 'Edit contact', () => push(context, EditProfileScreen(contactId: c.id))),
               row(Icons.delete_outline, 'Delete contact', () => _delete(c)),
             ]),
@@ -148,7 +150,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
         final first = String.fromCharCode(c.name.runes.first).toUpperCase();
         if (first != letter) rows.add(SectionHeader(letter = first));
       }
-      rows.add(ContactRow(c, onTap: () => _openChat(c), onLongPress: () => _actions(c)));
+      rows.add(ContactRow(c,
+          onTap: () => _openChat(c),
+          onLongPress: () => _actions(c),
+          onAvatarLongPress: () => showQuickEditPerson(context, c.id)));
     }
 
     return PopScope(

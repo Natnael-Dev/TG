@@ -8,6 +8,9 @@ import '../chat/chat_screen.dart';
 import '../compose/new_message_screen.dart';
 import '../pickers.dart';
 import '../profile/edit_chat_screen.dart';
+import '../profile/quick_edit.dart';
+import '../calls/calls_screen.dart';
+import '../settings/passcode.dart';
 import '../search/search_screen.dart';
 import '../stories/stories.dart';
 import 'chat_cell.dart';
@@ -103,6 +106,10 @@ class _ChatListState extends State<_ChatList> {
     final store = context.store;
     setState(_selected.clear);
     switch (action) {
+      case 'quick':
+        await showQuickEdit(context, chat.id);
+      case 'dates':
+        await changeChatDates(context, chat);
       case 'edit':
         await push(context, EditChatScreen(chatId: chat.id));
       case 'duplicate':
@@ -171,31 +178,87 @@ class _ChatListState extends State<_ChatList> {
           PopupMenuButton<String>(
             tooltip: 'Chat actions',
             onSelected: (v) => _chatAction(v, chosen.first),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Edit chat')),
-              PopupMenuItem(value: 'duplicate', child: Text('Duplicate chat')),
-              PopupMenuItem(value: 'unread', child: Text('Set unread count')),
+            itemBuilder: (_) => [
+              if (chosen.first.kind != ChatKind.saved)
+                const PopupMenuItem(value: 'quick', child: Text('Name and photo')),
+              if (chosen.first.messages.isNotEmpty)
+                const PopupMenuItem(value: 'dates', child: Text('Change dates')),
+              const PopupMenuItem(value: 'edit', child: Text('Edit chat')),
+              const PopupMenuItem(value: 'duplicate', child: Text('Duplicate chat')),
+              const PopupMenuItem(value: 'unread', child: Text('Set unread count')),
             ],
           ),
       ],
     );
   }
 
+  /// Locks the app, first offering to set a passcode if there is none.
+  Future<void> _lock() async {
+    if (passcodeEnabled(context.store)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      return push(context, const PasscodeLockScreen());
+    }
+    final set = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Passcode Lock'),
+        content: const Text('Set a passcode to lock the app with this button.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Set passcode')),
+        ],
+      ),
+    );
+    if (set == true && mounted) await setUpPasscode(context);
+  }
+
+  void _more(String action) {
+    switch (action) {
+      case 'calls':
+        push(context, const CallsScreen());
+      case 'night':
+        toggleNightMode(context);
+      case 'read':
+        final store = context.store;
+        for (final c in store.chats.where((c) => !c.archived && c.unread > 0).toList()) {
+          store.markRead(c.id);
+        }
+    }
+  }
+
   PreferredSizeWidget _mainBar() {
     if (widget.archived) return AppBar(title: const Text('Archived Chats'));
     final dark = Theme.of(context).brightness == Brightness.dark;
+    Widget action(String tooltip, IconData icon, VoidCallback onPressed) => SizedBox(
+        width: 45, child: IconButton(tooltip: tooltip, icon: Icon(icon, size: 25), onPressed: onPressed));
+    final folder = _custom ?? (_folder == ChatFolder.all ? 'TG' : _folder.label);
     return AppBar(
+      leadingWidth: 52,
       leading: IconButton(
           tooltip: 'Open menu',
-          icon: const Icon(Icons.menu),
+          icon: const Icon(Icons.menu, size: 24),
           onPressed: () => showHomeDrawer(context, widget.onTab!)),
-      titleSpacing: 4,
-      title: const Text('TG'),
+      titleSpacing: 20,
+      title: Text(folder,
+          key: const ValueKey('home-title')),
       actions: [
-        IconButton(
-            tooltip: 'Toggle night mode',
-            icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-            onPressed: () => toggleNightMode(context)),
+        action('Lock app', Icons.lock_open_outlined, _lock),
+        action('Chat folders', Icons.folder_outlined, () => push(context, const ChatFoldersScreen())),
+        SizedBox(
+          width: 45,
+          child: PopupMenuButton<String>(
+            tooltip: 'More options',
+            icon: const Icon(Icons.more_vert, size: 25),
+            onSelected: _more,
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'calls', child: Text('Calls')),
+              PopupMenuItem(value: 'night', child: Text(dark ? 'Day Mode' : 'Night Mode')),
+              if (context.store.chats.any((c) => !c.archived && c.unread > 0))
+                const PopupMenuItem(value: 'read', child: Text('Mark all as read')),
+            ],
+          ),
+        ),
+        const SizedBox(width: 5),
       ],
     );
   }
@@ -351,6 +414,10 @@ class _ChatListState extends State<_ChatList> {
       selected: _selected.contains(chat.id),
       onTap: () => selecting ? _toggle(chat.id) : push(context, ChatScreen(chatId: chat.id)),
       onLongPress: () => _toggle(chat.id),
+      // Holding the picture edits who it shows; holding the row selects.
+      onAvatarLongPress: selecting || chat.kind == ChatKind.saved
+          ? null
+          : () => showQuickEdit(context, chat.id),
     );
     return Dismissible(
       key: ValueKey('chat-${chat.id}'),

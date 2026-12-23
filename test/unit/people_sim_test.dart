@@ -20,6 +20,7 @@ import 'package:tg/screens/pickers.dart';
 import 'package:tg/screens/profile/chat_info_screen.dart';
 import 'package:tg/screens/profile/edit_chat_screen.dart';
 import 'package:tg/screens/profile/my_profile_screen.dart';
+import 'package:tg/screens/profile/quick_edit.dart';
 import 'package:tg/screens/settings/settings_screen.dart';
 import 'package:tg/screens/settings/simulator_screen.dart';
 import 'package:tg/screens/stories/stories.dart';
@@ -148,7 +149,8 @@ void main() {
   testWidgets('my profile: photo, status and premium', (t) async {
     final store = testStore();
     await show(t, const MyProfileScreen(), store: store);
-    expect(find.text('online'), findsOneWidget);
+    // In the header and on the status row.
+    expect(find.text('online'), findsNWidgets(2));
     await tap(t, find.text('Set Profile Photo'));
     await io(t);
     expect(Media.resolve(store.me.photo), isNotNull);
@@ -158,7 +160,7 @@ void main() {
     await tap(t, row('Within a week'));
     await tap(t, find.text('Premium'));
     await tap(t, find.byTooltip('Save'));
-    expect(find.text('last seen within a week'), findsOneWidget);
+    expect(find.text('last seen within a week'), findsNWidgets(2));
     expect(store.me.premium, isTrue);
     expect(store.contacts.length, 6);
   });
@@ -494,6 +496,146 @@ void main() {
     expect(store.contacts.length, 6);
     expect(store.chat('h1'), isNotNull);
     expect(StoryBox.of(store).reels(store).first.stories.last.caption, 'Kept');
+  });
+
+  Future<void> hold(WidgetTester t, Finder f) async {
+    await t.longPress(f);
+    await settle(t);
+  }
+
+  testWidgets('holding an avatar edits the person with autosave', (t) async {
+    final store = testStore();
+    await show(t, const HomeScreen(), store: store);
+    await hold(t, find.byKey(const ValueKey('avatar-h2')));
+    expect(find.text('Edit contact'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('quick-name')), 'Benny');
+    await t.pump();
+    expect((store.contact('c2')!.name, store.chat('h2')!.title), ('Benny', 'Benny'));
+
+    await t.enterText(find.byKey(const ValueKey('quick-name')), ' ');
+    await t.pump();
+    expect(find.text('Enter your name'), findsOneWidget);
+    expect(store.contact('c2')!.name, 'Benny');
+
+    await t.enterText(find.byKey(const ValueKey('quick-username')), 'alicem');
+    await t.pump();
+    expect(find.text('This username is already taken'), findsOneWidget);
+    expect(store.contact('c2')!.username, 'bencarter');
+    await t.enterText(find.byKey(const ValueKey('quick-username')), 'benny_c');
+    await t.pump();
+    expect(store.contact('c2')!.username, 'benny_c');
+
+    for (final p in Presence.values.where((p) => p != Presence.lastSeen)) {
+      await tap(t, find.byKey(ValueKey('status-${p.name}')));
+      expect(store.contact('c2')!.presence, p);
+    }
+    await tap(t, find.byKey(const ValueKey('status-lastSeen')));
+    await tap(t, day('10'));
+    await tap(t, find.text('OK'));
+    await tap(t, find.text('OK'));
+    final c = store.contact('c2')!;
+    expect((c.presence, c.lastSeen!.day), (Presence.lastSeen, 10));
+
+    await tap(t, find.byKey(const ValueKey('photo-field')));
+    await io(t);
+    expect(Media.resolve(store.photoOf('h2')), isNotNull);
+
+    await tap(t, find.byKey(const ValueKey('quick-more')));
+    expect(find.byType(EditProfileScreen), findsOneWidget);
+  });
+
+  testWidgets('quick edit of a group, a channel and myself', (t) async {
+    final store = testStore();
+    await show(t, const HomeScreen(), store: store);
+    await hold(t, find.byKey(const ValueKey('avatar-g1')));
+    await t.enterText(find.byKey(const ValueKey('quick-title')), 'Climbers');
+    await t.enterText(find.byKey(const ValueKey('quick-count')), '40');
+    await t.enterText(find.byKey(const ValueKey('quick-online')), '90');
+    await t.pump();
+    final g = store.chat('g1')!;
+    expect((g.title, g.memberCount, g.onlineCount), ('Climbers', 40, 40));
+    await tap(t, find.byKey(const ValueKey('quick-more')));
+    expect(find.byType(EditChatScreen), findsOneWidget);
+
+    await show(t, const ChatInfoScreen(chatId: 'ch1'), store: store);
+    await tap(t, find.byKey(const ValueKey('profile-avatar')));
+    expect(find.byKey(const ValueKey('quick-online')), findsNothing);
+    await t.enterText(find.byKey(const ValueKey('quick-count')), '77');
+    await t.pump();
+    expect(store.chat('ch1')!.memberCount, 77);
+
+    await show(t, const MyProfileScreen(), store: store);
+    await tap(t, find.text('Name'));
+    await t.enterText(find.byKey(const ValueKey('quick-name')), 'Ada');
+    await t.pump();
+    expect(store.me.name, 'Ada');
+    expect(store.contacts.length, 6);
+    await tap(t, find.byKey(const ValueKey('status-recently')));
+    expect(myPresenceText(store.me, store.clock()), 'last seen recently');
+  });
+
+  testWidgets('profile rows edit bio and phone in place', (t) async {
+    final store = testStore();
+    await show(t, const MyProfileScreen(), store: store);
+    await tap(t, find.text('Bio'));
+    await t.enterText(find.byKey(const ValueKey('ask-text')), 'Climber');
+    await tap(t, find.text('Save'));
+    await tap(t, find.text('Phone'));
+    await t.enterText(find.byKey(const ValueKey('ask-text')), '+44 7000');
+    await tap(t, find.text('Save'));
+    expect((store.me.bio, store.me.phone), ('Climber', '+44 7000'));
+  });
+
+  testWidgets('quick edit fits a 320x568 phone with the keyboard open', (t) async {
+    final store = testStore();
+    for (final id in ['h2', 'g1']) {
+      await show(
+          t,
+          Builder(
+              builder: (context) => Scaffold(
+                  body: TextButton(onPressed: () => showQuickEdit(context, id), child: const Text('open')))),
+          store: store);
+      t.view.physicalSize = const Size(640, 1136);
+      await settle(t);
+      await tap(t, find.text('open'));
+      t.view.viewInsets = const FakeViewPadding(bottom: 520);
+      addTearDown(t.view.resetViewInsets);
+      await settle(t);
+      expect(t.takeException(), isNull);
+      final last = find.byKey(ValueKey(id == 'h2' ? 'status-longAgo' : 'quick-online'));
+      await t.ensureVisible(last);
+      await settle(t);
+      expect(t.getBottomLeft(last).dy, lessThanOrEqualTo(568 - 260));
+      t.view.resetViewInsets();
+    }
+  });
+
+  testWidgets('leaving an editor with unsaved changes asks first', (t) async {
+    final store = testStore();
+    for (final editor in const [EditProfileScreen(contactId: 'c2'), EditChatScreen(chatId: 'h2')]) {
+      await show(t, editor, store: store);
+      await t.enterText(find.byType(TextFormField).first, 'Changed');
+      await t.pump();
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(find.text('Save changes?'), findsOneWidget);
+      await tap(t, find.text('Discard'));
+      expect(find.byType(Form), findsNothing);
+      expect(store.contact('c2')!.name, 'Ben Carter');
+    }
+    await show(t, const EditProfileScreen(contactId: 'c2'), store: store);
+    await t.enterText(find.byType(TextFormField).first, 'Benny');
+    await t.pump();
+    await t.pageBack();
+    await settle(t);
+    await tap(t, find.text('Save'));
+    expect(store.contact('c2')!.name, 'Benny');
+    // Nothing changed: leaving is immediate.
+    await show(t, const EditChatScreen(chatId: 'h2'), store: store);
+    await t.pageBack();
+    await settle(t);
+    expect(find.text('Save changes?'), findsNothing);
+    expect(find.byType(EditChatScreen), findsNothing);
   });
 
   testWidgets('new screens fit a small phone with large text', (t) async {

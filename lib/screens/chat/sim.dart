@@ -54,7 +54,8 @@ Future<String?> pickSide(BuildContext context, Chat c, {String? current}) {
   );
 }
 
-/// The row above the composer: who is writing, and at what time.
+/// The row above the composer: everyone who can write, one tap each, and the
+/// time given to new messages.
 class SimBar extends StatelessWidget {
   const SimBar({
     super.key,
@@ -64,29 +65,49 @@ class SimBar extends StatelessWidget {
     required this.onResetTime,
   });
   final Chat chat;
-  final VoidCallback onSide, onTime, onResetTime;
 
-  Widget _pill(BuildContext context, {required Key key, required VoidCallback onTap, required List<Widget> children}) =>
-      // Same soft shadow as the composer.
-      DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1))],
-        ),
-        child: Material(
-          color: context.tg.surface,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            key: key,
-            borderRadius: BorderRadius.circular(14),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(5, 3, 8, 3),
-              child: Row(mainAxisSize: MainAxisSize.min, children: children),
+  /// Receives the contact id to write as; null is the local user.
+  final ValueChanged<String?> onSide;
+  final VoidCallback onTime, onResetTime;
+
+  Widget _person(BuildContext context, {required Contact p, required bool selected, required bool me}) {
+    final name = me ? 'You' : p.name.split(' ').first;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Send as $name',
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('side-${p.id}'),
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => onSide(me ? null : p.id),
+        // 40 dp to touch, 32 dp to look at.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+              decoration: BoxDecoration(
+                color: selected ? context.tg.accent.withValues(alpha: 0.22) : null,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Avatar(id: p.id, name: p.name, size: 22),
+                const SizedBox(width: 6),
+                Text(name,
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: selected ? context.tg.text : context.tg.secondaryText,
+                        fontWeight: selected ? FontWeight.w500 : FontWeight.w400)),
+              ]),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,47 +116,66 @@ class SimBar extends StatelessWidget {
     final cursor = chat.timeCursor;
     if (!sides && cursor == null) return const SizedBox.shrink();
     final id = sideOf(store, chat);
-    final name = id == null ? 'You' : store.contact(id)!.name.split(' ').first;
-    final style = TextStyle(fontSize: 13, color: context.tg.text);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+      padding: const EdgeInsets.fromLTRB(7, 0, 7, 0),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Wrap(spacing: 6, runSpacing: 4, children: [
+        child: Wrap(spacing: 6, runSpacing: 2, children: [
           if (sides)
-            _pill(context, key: const ValueKey('sim-side'), onTap: onSide, children: [
-              Avatar(id: id ?? store.me.id, name: id == null ? store.me.name : name, size: 20),
-              const SizedBox(width: 6),
-              Text('Sending as $name', style: style),
-              const SizedBox(width: 4),
-              Icon(Icons.swap_horiz, size: 16, color: context.tg.accent),
-            ]),
+            FloatingPill(
+              child: SingleChildScrollView(
+                key: const ValueKey('sim-side'),
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _person(context, p: store.me, selected: id == null, me: true),
+                  for (final p in store.othersIn(chat))
+                    _person(context, p: p, selected: id == p.id, me: false),
+                ]),
+              ),
+            ),
           if (cursor != null)
-            _pill(context, key: const ValueKey('sim-time'), onTap: onTime, children: [
-              Icon(Icons.schedule, size: 20, color: context.tg.accent),
-              const SizedBox(width: 6),
-              Text(whenLabel(cursor, store.clock()), style: style),
-              const SizedBox(width: 2),
-              Semantics(
-                button: true,
-                label: 'Use current time',
-                child: InkResponse(
-                  key: const ValueKey('sim-time-reset'),
-                  onTap: onResetTime,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: Icon(Icons.close, size: 17, color: context.tg.secondaryText),
+            FloatingPill(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                InkWell(
+                  key: const ValueKey('sim-time'),
+                  onTap: onTime,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 40),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 10),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.schedule, size: 18, color: context.tg.accent),
+                        const SizedBox(width: 6),
+                        Text(whenLabel(cursor, store.clock()),
+                            style: TextStyle(fontSize: 13, color: context.tg.text)),
+                        const SizedBox(width: 2),
+                      ]),
+                    ),
                   ),
                 ),
-              ),
-            ]),
+                Semantics(
+                  button: true,
+                  label: 'Use current time',
+                  child: InkWell(
+                    key: const ValueKey('sim-time-reset'),
+                    onTap: onResetTime,
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(Icons.close, size: 17, color: context.tg.secondaryText),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
         ]),
       ),
     );
   }
 }
 
-enum SimAction { play, time, notice, markRead }
+enum SimAction { play, time, dates, notice, markRead }
 
 const playbackSpeeds = <double>[0.5, 1, 2, 4];
 
@@ -207,6 +247,12 @@ class _SimSheetState extends State<_SimSheet> {
         onTap: () => _done(SimAction.time),
       ),
       SettingsRow(
+        icon: Icons.edit_calendar_outlined,
+        title: 'Change conversation dates',
+        subtitle: 'Or tap any date in the chat',
+        onTap: c.messages.isEmpty ? null : () => _done(SimAction.dates),
+      ),
+      SettingsRow(
         icon: Icons.info_outline,
         title: 'Insert service message',
         subtitle: 'Date, "joined", "missed call" and other notices',
@@ -264,6 +310,13 @@ class _SimSheetState extends State<_SimSheet> {
         value: hidden,
         onChanged: (v) => store.setToggle(controlsHiddenKey(c.id), v),
       ),
+      if (c.kind == ChatKind.private && c.contactId != null)
+        SwitchRow(
+          title: '"Add to Contacts" bar',
+          subtitle: 'As shown for someone not in your contacts',
+          value: c.addContactBar,
+          onChanged: (v) => save(() => c.addContactBar = v),
+        ),
       if (c.kind == ChatKind.private)
         SwitchRow(
           title: 'Secret chat style',

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tg/data/media.dart';
 import 'package:tg/data/models.dart';
 import 'package:tg/data/store.dart';
@@ -14,6 +15,7 @@ import 'package:tg/screens/chat/message_editor.dart';
 import 'package:tg/screens/chat/painters.dart';
 import 'package:tg/screens/chat/photo_viewer.dart';
 import 'package:tg/screens/chat/stickers.dart';
+import 'package:tg/theme/tg_theme.dart';
 
 import '../golden/support.dart';
 
@@ -237,26 +239,30 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  testWidgets('one tap flips sides in a private chat, and it persists', (tester) async {
+  testWidgets('either side of a private chat is one tap away, and it persists', (tester) async {
     final s = await open(tester, 'h1');
-    expect(find.text('Sending as You'), findsOneWidget);
-    await tap(tester, find.byKey(const ValueKey('sim-side')));
-    expect(find.text('Sending as Alice'), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Send as You'), findsOneWidget);
+    expect(find.bySemanticsLabel('Send as Alice'), findsOneWidget);
+    semantics.dispose();
+    for (final id in ['me', 'c1']) {
+      expect(tester.getSize(find.byKey(ValueKey('side-$id'))).height, greaterThanOrEqualTo(40));
+    }
+    await tap(tester, find.byKey(const ValueKey('side-c1')));
     expect(s.chat('h1')!.asSenderId, 'c1');
     await say(tester, 'from the other side');
     final m = s.chat('h1')!.last!;
     expect((m.outgoing, m.senderId, m.senderName), (false, 'c1', 'Alice Morgan'));
     expect(s.chat('h1')!.unread, 0);
     expect(s.chat('h1')!.draft, '');
-    await tap(tester, find.byKey(const ValueKey('sim-side')));
+    await tap(tester, find.byKey(const ValueKey('side-me')));
     await say(tester, 'and back');
     expect(s.chat('h1')!.last!.outgoing, isTrue);
   });
 
   testWidgets('any member can speak in a group; channels have no control', (tester) async {
     final s = await open(tester, 'g1');
-    await tap(tester, find.byKey(const ValueKey('sim-side')));
-    await tap(tester, find.widgetWithText(ListTile, 'Clara Weiss'));
+    await tap(tester, find.byKey(const ValueKey('side-c3')));
     await say(tester, 'Clara here');
     expect(s.chat('g1')!.last!.senderId, 'c3');
     expect(find.text('24 members, 3 online'), findsOneWidget);
@@ -424,7 +430,8 @@ void main() {
     await menu(tester, message('Call me when you get'));
     await tap(tester, find.text('Pin'));
     expect(m.pinned, isTrue);
-    await menu(tester, message('Call me when you get'));
+    // By row: the pinned bar now repeats the text.
+    await menu(tester, find.byKey(ValueKey('message-${m.id}')));
     await tap(tester, find.text('Delete'));
     await tap(tester, find.widgetWithText(TextButton, 'Delete'));
     expect(s.chat('h1')!.messages, isNot(contains(m)));
@@ -697,6 +704,287 @@ void main() {
     expect(find.text('This video is missing from the device'), findsOneWidget);
     await tap(tester, find.byKey(ValueKey('media-${photo.id}')));
     expect(find.byType(PhotoViewer), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("a day's date pill moves that day, into the past or future", (tester) async {
+    final s = await open(tester, 'h1');
+    List<String> texts() => [for (final m in s.chat('h1')!.messages) m.text];
+    final order = texts();
+    // Yesterday (June 14) to June 10.
+    await tap(tester, find.byKey(const ValueKey('date-2026-6-14')));
+    expect(find.text("Change this day's date"), findsOneWidget);
+    await tap(tester, find.text("Change this day's date"));
+    await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('10')).first);
+    await tap(tester, find.text('OK'));
+    expect(s.chat('h1')!.messages.take(3).map((m) => (m.time.day, m.time.hour, m.time.minute)),
+        [(10, 13, 30), (10, 13, 35), (10, 13, 40)]);
+    expect(texts(), order);
+    expect(find.text('June 10'), findsOneWidget);
+    expect(find.text('Yesterday'), findsNothing);
+
+    await tap(tester, find.text('Undo'));
+    expect(s.chat('h1')!.messages.first.time.day, 14);
+    expect(find.text('Yesterday'), findsOneWidget);
+
+    // Into the future: it now sorts after today's messages.
+    await tap(tester, find.byKey(const ValueKey('date-2026-6-14')));
+    await tap(tester, find.text("Change this day's date"));
+    await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('20')).first);
+    await tap(tester, find.text('OK'));
+    expect(s.chat('h1')!.last!.text, 'Perfect 🎉');
+    expect(find.text('June 20'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+  });
+
+  testWidgets('the whole conversation shifts by chip or to a chosen end date', (tester) async {
+    final s = await open(tester, 'h1');
+    List<int> days() => [for (final m in s.chat('h1')!.messages) m.time.day];
+    final before = days();
+    await tap(tester, find.byKey(const ValueKey('date-2026-6-15')));
+    await inSheet(tester, find.widgetWithText(ActionChip, '−1 week'));
+    expect(days(), [for (final d in before) d - 7]);
+    expect(find.text('June 8'), findsOneWidget);
+    expect(find.text('June 7'), findsOneWidget);
+
+    await tap(tester, find.byKey(const ValueKey('date-2026-6-8')));
+    await inSheet(tester, find.text('Move conversation so it ends on…'));
+    await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('25')).first);
+    await tap(tester, find.text('OK'));
+    expect(days(), [for (final d in before) d + 10]);
+    expect(find.text('June 25'), findsOneWidget);
+    expect(find.text('Today'), findsNothing);
+  });
+
+  testWidgets('separators show the year only when it differs', (tester) async {
+    final s = testStore();
+    s.clearHistory('h2');
+    for (final (text, time) in [
+      ('long ago', DateTime(2025, 10, 29, 9)),
+      ('now', fixedNow),
+      ('next year', DateTime(2027, 1, 2, 9)),
+      ('tomorrow', DateTime(2026, 6, 16, 9)),
+    ]) {
+      s.send('h2', text, time: time, status: MessageStatus.read);
+    }
+    await open(tester, 'h2', store: s);
+    for (final label in ['October 29, 2025', 'Today', 'June 16', 'January 2, 2027']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    double y(String t) => tester.getCenter(find.text(t)).dy;
+    expect(y('October 29, 2025') < y('Today'), isTrue);
+    expect(y('Today') < y('June 16') && y('June 16') < y('January 2, 2027'), isTrue);
+  });
+
+  testWidgets('a new date from the pill dates what is written next', (tester) async {
+    final s = await open(tester, 'h1');
+    await tap(tester, find.byKey(const ValueKey('date-2026-6-14')));
+    await tap(tester, find.text('Write new messages on this day'));
+    expect(s.chat('h1')!.timeCursor, DateTime(2026, 6, 14, 13, 41));
+    await say(tester, 'slipped in');
+    final all = s.chat('h1')!.messages;
+    expect(all[3].text, 'slipped in');
+    // The jump to a message placed mid-history ends.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('tapping a time, or just beside it, changes it', (tester) async {
+    final s = await open(tester, 'h1');
+    final m = s.chat('h1')!.last!;
+    Future<void> openedThenPick() async {
+      await settle(tester);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('10')).first);
+      await tap(tester, find.text('OK'));
+      await tap(tester, find.text('OK'));
+      // The jump to the moved message and its highlight.
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+    }
+
+    // Below the digits: outside them, inside the 40 dp target.
+    final time = tester.getRect(find.byKey(ValueKey('time-${m.id}')));
+    await tester.tapAt(time.center + const Offset(0, 12));
+    await tester.pump(const Duration(milliseconds: 400));
+    await openedThenPick();
+    expect((m.time.day, m.time.hour, m.time.minute), (10, 14, 28));
+    expect(s.chat('h1')!.messages.first, same(m));
+
+    await tap(tester, find.byKey(ValueKey('time-${m.id}')));
+    await openedThenPick();
+    expect(m.time.day, 10);
+  });
+
+  testWidgets('the long-press menu changes a time, also of a notice', (tester) async {
+    final s = testStore();
+    final notice = s.send('h1', 'Alice joined', type: MessageType.service, status: MessageStatus.read);
+    await open(tester, 'h1', store: s);
+    await menu(tester, find.text('Alice joined'));
+    await tap(tester, find.text('Change time'));
+    await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('1')).first);
+    await tap(tester, find.text('OK'));
+    await tap(tester, find.text('OK'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(notice.time.day, 1);
+    expect(s.chat('h1')!.messages.first, same(notice));
+  });
+
+  testWidgets('selected messages move to another date together', (tester) async {
+    final s = await open(tester, 'h1');
+    final all = s.chat('h1')!.messages;
+    final a = all.last, b = all[all.length - 3];
+    await menu(tester, message('Call me when you get'));
+    await tap(tester, find.text('Select'));
+    await tap(tester, message('That is gorgeous'));
+    await tap(tester, find.byTooltip('Change date'));
+    await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('3')).first);
+    await tap(tester, find.text('OK'));
+    expect((a.time.day, b.time.day), (3, 3));
+    expect(s.chat('h1')!.messages.take(2), [b, a]);
+    expect(find.byTooltip('Cancel selection'), findsNothing);
+  });
+
+  testWidgets('changed dates and flags survive a restart', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    AppStore load() => AppStore(prefs: prefs, clock: () => fixedNow, simulate: false);
+    final s = load();
+    final id = s.chat('h1')!.last!.id;
+    s.updateMessage('h1', id, (m) {
+      m.time = DateTime(2025, 1, 5, 8, 15);
+      m.notDownloaded = true;
+    });
+    s.moveDay('h1', DateTime(2026, 6, 14), DateTime(2027, 3, 1));
+    s.chat('h1')!.addContactBar = true;
+    s.saveChat(s.chat('h1')!);
+
+    final again = load().chat('h1')!;
+    expect(again.messages.first.id, id);
+    expect(again.messages.first.time, DateTime(2025, 1, 5, 8, 15));
+    expect(again.messages.first.notDownloaded, isTrue);
+    expect(again.last!.time, DateTime(2027, 3, 1, 13, 40));
+    expect(again.addContactBar, isTrue);
+  });
+
+  testWidgets('a file not yet downloaded is fetched with a tap', (tester) async {
+    final s = testStore();
+    s.clearHistory('h2');
+    final photo = s.send('h2', '', type: MessageType.photo, senderId: 'c2', fileSize: 116634);
+    final doc = s.send('h2', 'a.pdf', type: MessageType.file, senderId: 'c2');
+    photo.notDownloaded = doc.notDownloaded = true;
+    await open(tester, 'h2', store: s);
+    expect(find.textContaining('113.9 KB', findRichText: true), findsOneWidget);
+    await tap(tester, find.byKey(ValueKey('download-${photo.id}')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(photo.notDownloaded, isFalse);
+    expect(find.byType(PhotoViewer), findsNothing);
+    await tap(tester, find.text('a.pdf'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(doc.notDownloaded, isFalse);
+    expect(find.byIcon(Icons.arrow_downward), findsNothing);
+  });
+
+  testWidgets('the editor marks media as not downloaded', (tester) async {
+    final s = testStore();
+    final photo = s.chat('h1')!.messages.firstWhere((m) => m.type == MessageType.photo);
+    await pumpScreen(tester, MessageEditor(chatId: 'h1', messageId: photo.id), store: s);
+    await tap(tester, find.text('Not downloaded yet'));
+    await tap(tester, find.byTooltip('Save message'));
+    expect(photo.notDownloaded, isTrue);
+  });
+
+  testWidgets('the add-to-contacts bar is set in the simulator and dismissed', (tester) async {
+    final s = await open(tester, 'h1');
+    expect(find.text('Add Alice to Contacts'), findsNothing);
+    await simulator(tester);
+    await inSheet(tester, find.text('"Add to Contacts" bar'));
+    await tester.tapAt(const Offset(20, 40));
+    await settle(tester);
+    expect(find.text('Add Alice to Contacts'), findsOneWidget);
+    await tap(tester, find.byTooltip('Dismiss'));
+    expect(find.text('Add Alice to Contacts'), findsNothing);
+    expect(s.chat('h1')!.addContactBar, isFalse);
+  });
+
+  testWidgets('the header avatar and the menu open quick editing', (tester) async {
+    await open(tester, 'h1');
+    final more = find.byKey(const ValueKey('quick-more'));
+    await tap(tester, find.byKey(const ValueKey('header-avatar')));
+    expect(more, findsOneWidget);
+    await tester.tapAt(const Offset(20, 40));
+    await settle(tester);
+    await tap(tester, find.byTooltip('More options'));
+    await tap(tester, find.text('Edit name, photo & status'));
+    expect(more, findsOneWidget);
+  });
+
+  testWidgets("holding a member's picture edits that person", (tester) async {
+    final s = await open(tester, 'g1');
+    final m = s.chat('g1')!.last!;
+    await tester.longPress(find.byKey(ValueKey('avatar-${m.id}')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('quick-more')), findsOneWidget);
+    expect(find.text('Change time'), findsNothing);
+  });
+
+  testWidgets('everything fits a 320x568 phone, with targets to touch', (tester) async {
+    final s = testStore();
+    final c = s.chat('g1')!
+      ..title = 'A group with a very long name indeed'
+      ..timeCursor = DateTime(2025, 12, 28, 22, 5);
+    s.togglePinMessage('g1', c.messages.last.id);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    Widget app(String id) => StoreScope(
+        store: s,
+        child: MaterialApp(theme: tgTheme(Brightness.dark), home: ChatScreen(chatId: id)));
+    await tester.pumpWidget(app('g1'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    for (final f in [
+      find.byTooltip('Back'),
+      find.byTooltip('Search'),
+      find.byTooltip('More options'),
+      find.byKey(const ValueKey('header-avatar')),
+      find.byTooltip('Emoji'),
+      find.byTooltip('Attach'),
+      find.byKey(const ValueKey('mic')),
+      find.byKey(const ValueKey('sim-time-reset')),
+      find.byKey(const ValueKey('side-c4')),
+    ]) {
+      expect(tester.getSize(f).height, greaterThanOrEqualTo(40), reason: '$f');
+      expect(tester.getSize(f).width, greaterThanOrEqualTo(40), reason: '$f');
+    }
+    // Selection, search and the date sheet too.
+    await menu(tester, find.byKey(ValueKey('message-${c.messages.last.id}')));
+    await tap(tester, find.text('Select'));
+    expect(tester.takeException(), isNull);
+    await tap(tester, find.byTooltip('Cancel selection'));
+    await tap(tester, find.byTooltip('Search'));
+    expect(tester.takeException(), isNull);
+    await tap(tester, find.byTooltip('Close search'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
+    await settle(tester);
+    await tap(tester, find.byKey(const ValueKey('date-2026-6-15')));
+    expect(find.text("Change this day's date"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    final h = s.chat('h1')!
+      ..addContactBar = true
+      ..muted = true;
+    s.saveChat(h);
+    await tester.pumpWidget(app('h1'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    // And with text at double size.
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app('g1'));
+    await settle(tester);
     expect(tester.takeException(), isNull);
   });
 }

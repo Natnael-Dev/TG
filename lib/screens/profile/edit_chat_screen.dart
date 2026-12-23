@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +10,7 @@ import '../compose/member_picker.dart';
 import '../pickers.dart';
 import '../settings/chat_settings_screen.dart';
 import 'my_profile_screen.dart';
+import 'quick_edit.dart';
 
 /// Confirms, leaves every screen that shows the chat, then deletes it.
 Future<void> confirmDeleteChat(BuildContext context, Chat chat,
@@ -71,7 +73,16 @@ class _EditChatScreenState extends State<EditChatScreen> {
     _members = [...c.memberIds];
     _count.text = '${c.memberCount}';
     _online.text = '${c.onlineCount}';
+    _initial = _values;
   }
+
+  /// The form as it was opened, to notice edits that leaving would lose.
+  List<Object?> _initial = const [];
+
+  List<Object?> get _values => [
+        _title.text, _description.text, _count.text, _online.text, _photo, _verified, _muted,
+        _secret, _autoReply, _admin, _wallpaper, _members.join(',')
+      ];
 
   /// Name and photo, which the contact editor may also have changed.
   void _load() {
@@ -184,13 +195,17 @@ class _EditChatScreenState extends State<EditChatScreen> {
     final group = chat.kind == ChatKind.group, channel = chat.kind == ChatKind.channel;
     final saved = chat.kind == ChatKind.saved;
     final contact = store.contact(chat.contactId);
-    return Scaffold(
+    return UnsavedGuard(
+      dirty: !listEquals(_initial, _values),
+      onSave: _save,
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('Edit Chat'),
         actions: [IconButton(tooltip: 'Save', icon: const Icon(Icons.check), onPressed: _save)],
       ),
       body: Form(
         key: _form,
+        onChanged: () => setState(() {}),
         child: SingleChildScrollView(
           padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -211,7 +226,11 @@ class _EditChatScreenState extends State<EditChatScreen> {
                   subtitle: 'Name, status, bio, phone',
                   onTap: () async {
                     await push(context, EditProfileScreen(contactId: contact.id));
-                    if (mounted && store.chats.contains(chat)) setState(_load);
+                    if (!mounted || !store.chats.contains(chat)) return;
+                    // What the profile editor saved is not an unsaved change here.
+                    final clean = listEquals(_initial, _values);
+                    setState(_load);
+                    if (clean) _initial = _values;
                   },
                 ),
               const SectionGap(),
@@ -260,6 +279,7 @@ class _EditChatScreenState extends State<EditChatScreen> {
                       icon: Icon(Icons.close, color: context.tg.secondaryText),
                       onPressed: () => _setMembers([..._members]..remove(id)),
                     ),
+                    onLongPress: () => showQuickEditPerson(context, id),
                   ),
             ],
             const SectionGap(),
@@ -292,6 +312,15 @@ class _EditChatScreenState extends State<EditChatScreen> {
                   ),
               ]),
             ),
+            if (chat.messages.isNotEmpty) ...[
+              const SectionGap(),
+              SettingsRow(
+                icon: Icons.calendar_month_outlined,
+                title: 'Change dates',
+                subtitle: 'Move the whole conversation',
+                onTap: () => changeChatDates(context, chat),
+              ),
+            ],
             if (!saved) ...[
               const SectionGap(),
               SettingsRow(
@@ -312,8 +341,42 @@ class _EditChatScreenState extends State<EditChatScreen> {
           ]),
         ),
       ),
-    );
+    ));
   }
+}
+
+/// Moves a whole conversation so that its latest message falls on a chosen day,
+/// keeping times of day and the gaps between days. Offers to undo.
+Future<void> changeChatDates(BuildContext context, Chat chat) async {
+  final store = context.store;
+  final messenger = ScaffoldMessenger.of(context);
+  final last = chat.last;
+  if (last == null) return;
+  final first = DateTime(2000), end = DateTime(2100);
+  final picked = await showDatePicker(
+    context: context,
+    helpText: 'Date of the latest message',
+    initialDate: last.time.isBefore(first) ? first : (last.time.isAfter(end) ? end : last.time),
+    firstDate: first,
+    lastDate: end,
+  );
+  if (picked == null || store.chat(chat.id) == null) return;
+  final days = daysBetween(last.time, picked);
+  if (days == 0) return;
+  store.shiftChat(chat.id, days);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('Conversation moved to ${dateTimeLabel(picked).split(' at ').first}'),
+      behavior: SnackBarBehavior.floating,
+      persist: false,
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () {
+          if (store.chat(chat.id) != null) store.shiftChat(chat.id, -days);
+        },
+      ),
+    ));
 }
 
 class _AddMembersScreen extends StatefulWidget {

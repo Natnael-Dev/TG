@@ -37,6 +37,36 @@ void main() {
       await snapshot('home_selection_$m');
     });
 
+    testWidgets('profile tab and quick edit $m', (t) async {
+      await pumpScreen(t, const HomeScreen(), brightness: b);
+      await t.tap(find.byKey(const ValueKey('tab-Profile')));
+      await settle(t);
+      await snapshot('home_profile_tab_$m');
+      await t.tap(find.byKey(const ValueKey('tab-Chats')));
+      await settle(t);
+      await t.longPress(find.byKey(const ValueKey('avatar-h2')));
+      await settle(t);
+      await snapshot('home_quick_edit_$m');
+      await pumpScreen(t, const SizedBox(), brightness: b);
+      await pumpScreen(t, const HomeScreen(), brightness: b);
+      await settle(t);
+    });
+
+    testWidgets('quick edit group $m', (t) async {
+      await pumpScreen(t, const HomeScreen(), brightness: b);
+      await t.longPress(find.byKey(const ValueKey('avatar-g1')));
+      await settle(t);
+      await snapshot('home_quick_edit_group_$m');
+    });
+
+    testWidgets('the bars on a 360dp phone, as in the reference $m', (t) async {
+      await pumpScreen(t, const HomeScreen(), brightness: b);
+      t.view.physicalSize = const Size(720, 1520);
+      await t.tap(find.byKey(const ValueKey('folder-personal')));
+      await settle(t);
+      await snapshot('home_360_$m');
+    });
+
     testWidgets('archive and empty folder $m', (t) async {
       await pumpScreen(t, const ArchiveScreen(), brightness: b);
       await snapshot('home_archive_$m');

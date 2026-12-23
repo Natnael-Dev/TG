@@ -11,7 +11,9 @@ A native conversation simulator (Flutter, Android and iOS targets) with a Telegr
 | Set the time of new messages, add notices, show "typing" or "recording", auto-reply, replay the chat, hide the controls for screenshots | Chat menu, then **Simulator** |
 | Change names, pictures, bios, online or last seen | Open the profile and edit |
 | Create people, groups and channels | New Message, or the drawer |
-| Add, edit or simulate calls | Calls tab |
+| Change dates | Tap a date pill (that day, or the whole chat) or a message's time |
+| Quickly change someone's name, photo or status | Tap their picture in the chat header, or hold it in the chat list |
+| Add, edit or simulate calls | Menu (drawer or ⋮), then Calls |
 | Clear the sample data, export or import a backup | Settings, then **Simulator** |
 
 Backups contain conversations and profiles but **not** attached photos, videos, recordings or files.

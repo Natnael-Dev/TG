@@ -16,7 +16,9 @@ class ProfileHeader extends SliverPersistentHeaderDelegate {
     this.verified = false,
     this.premium = false,
     this.actions = const [],
+    this.onAvatarTap,
   });
+  final VoidCallback? onAvatarTap;
   final String id, name, subtitle;
   final double topPadding;
   final IconData? icon;
@@ -37,7 +39,8 @@ class ProfileHeader extends SliverPersistentHeaderDelegate {
       child: LayoutBuilder(builder: (context, box) {
         final width = box.maxWidth;
         final size = lerpDouble(90, 42, t)!;
-        final canPop = Navigator.of(context).canPop();
+        // Stays put while a sheet or dialog is above this screen.
+        final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
         final left = canPop ? 54.0 : 16.0;
         final textLeft = lerpDouble(16, left + 54, t)!;
         final textRight = lerpDouble(16, actions.length * 48.0 + 4, t)!;
@@ -46,7 +49,15 @@ class ProfileHeader extends SliverPersistentHeaderDelegate {
           Positioned(
             left: lerpDouble((width - 90) / 2, left, t),
             top: topPadding + lerpDouble(36, 7, t)!,
-            child: Avatar(id: id, name: name, size: size, icon: icon),
+            child: Semantics(
+              button: onAvatarTap != null,
+              label: onAvatarTap == null ? null : 'Edit photo and name',
+              child: GestureDetector(
+                key: const ValueKey('profile-avatar'),
+                onTap: onAvatarTap,
+                child: Avatar(id: id, name: name, size: size, icon: icon),
+              ),
+            ),
           ),
           Positioned(
             left: textLeft,

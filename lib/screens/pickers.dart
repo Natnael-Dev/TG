@@ -164,7 +164,7 @@ String dateTimeLabel(DateTime t) {
 
 /// Asks for one line of text; null when cancelled.
 Future<String?> askText(BuildContext context,
-    {required String title, String initial = '', String label = '', TextInputType? keyboard, String action = 'OK'}) {
+    {required String title, String initial = '', String label = '', TextInputType? keyboard, int? maxLength, String action = 'OK'}) {
   var value = initial;
   return showDialog<String>(
     context: context,
@@ -175,6 +175,7 @@ Future<String?> askText(BuildContext context,
         initialValue: initial,
         autofocus: true,
         keyboardType: keyboard,
+        maxLength: maxLength,
         decoration: InputDecoration(labelText: label),
         onChanged: (v) => value = v,
         onFieldSubmitted: (v) => Navigator.pop(ctx, v),

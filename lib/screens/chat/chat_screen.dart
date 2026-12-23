@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,10 +12,13 @@ import '../../widgets/common.dart';
 import '../../widgets/format.dart';
 import '../calls/call_screen.dart';
 import '../profile/chat_info_screen.dart';
+import '../profile/quick_edit.dart';
 import 'attach_sheet.dart';
 import 'chat_common.dart';
 import 'composer.dart';
+import 'date_sheet.dart';
 import 'forward_sheet.dart';
+import 'header.dart';
 import 'media_widgets.dart';
 import 'message_bubble.dart';
 import 'message_editor.dart';
@@ -37,7 +41,10 @@ class _ChatScreenState extends State<ChatScreen> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _search = TextEditingController();
-  final Map<String, GlobalKey> _keys = {};
+  final Map<String, GlobalKey> _keys = {}, _timeKeys = {};
+
+  /// Height of the floating header, which the history scrolls under.
+  final _headerSpace = ValueNotifier<double>(0);
   final Set<String> _selected = {};
   late final AppLifecycleListener _lifecycle;
 
@@ -110,6 +117,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _focus.dispose();
     _scroll.dispose();
     _search.dispose();
+    _headerSpace.dispose();
     super.dispose();
   }
 
@@ -234,19 +242,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // Simulator
 
-  Future<void> _switchSide() async {
+  void _switchSide(String? id) {
     final c = _store.chat(_id)!;
-    final others = _store.othersIn(c);
-    final current = sideOf(_store, c);
-    String? next;
-    if (c.kind == ChatKind.private) {
-      next = current == null ? others.first.id : null;
-    } else {
-      final picked = await pickSide(context, c, current: current);
-      if (picked == null || !mounted) return;
-      next = picked.isEmpty ? null : picked;
-    }
-    c.asSenderId = next;
+    if (c.asSenderId == id) return;
+    HapticFeedback.selectionClick();
+    c.asSenderId = id;
     _store.saveChat(c);
   }
 
@@ -285,11 +285,125 @@ class _ChatScreenState extends State<ChatScreen> {
         _startReplay(choice.speed);
       case SimAction.time:
         await _setTime();
+      case SimAction.dates:
+        final last = _store.chat(_id)?.last;
+        if (last != null) await _dates(last.time);
       case SimAction.notice:
         await _insertNotice();
       case SimAction.markRead:
         _store.markSeenByPeer(_id);
     }
+  }
+
+  // Dates
+
+  /// Asks for a new date and time for one message.
+  Future<void> _changeTime(Message m) async {
+    _focus.unfocus();
+    final picked = await pickDateTime(context, m.time);
+    if (picked == null || !mounted) return;
+    final c = _store.chat(_id);
+    if (c == null || !c.messages.contains(m)) return;
+    final before = m.time;
+    // The pickers work in minutes; keep the seconds of an unchanged time.
+    if (picked == DateTime(before.year, before.month, before.day, before.hour, before.minute)) {
+      return;
+    }
+    _store.updateMessage(_id, m.id, (m) => m.time = picked);
+    _datesChanged();
+    unawaited(_jumpTo(m.id));
+  }
+
+  /// Dates moved: markers tied to the old order no longer mean anything.
+  void _datesChanged() => setState(() {
+        _unreadFrom = null;
+        _newBelow = 0;
+        _lastId = _store.chat(_id)?.last?.id;
+      });
+
+  Future<void> _dates(DateTime day) async {
+    _focus.unfocus();
+    var c = _store.chat(_id)!;
+    final choice = await showDateSheet(context, c, day);
+    if (choice == null || !mounted) return;
+    c = _store.chat(_id)!;
+    if (c.messages.isEmpty) return;
+    switch (choice.action) {
+      case DateAction.move:
+        final to = await pickDay(context, day);
+        if (to == null || !mounted || daysBetween(day, to) == 0) return;
+        _withUndo('Messages moved to ${separatorLabel(to, _store.clock())}',
+            () => _store.moveDay(_id, day, to));
+      case DateAction.endOn:
+        final end = c.last!.time;
+        final to = await pickDay(context, end);
+        if (to == null || !mounted || daysBetween(end, to) == 0) return;
+        _withUndo('Conversation now ends ${separatorLabel(to, _store.clock())}',
+            () => _store.shiftChat(_id, daysBetween(end, to)));
+      case DateAction.shift:
+        final n = choice.days.abs();
+        _withUndo(
+            'Conversation moved $n day${n == 1 ? '' : 's'} ${choice.days < 0 ? 'earlier' : 'later'}',
+            () => _store.shiftChat(_id, choice.days));
+      case DateAction.writeHere:
+        final latest = c.messages.lastWhere((m) => daysBetween(day, m.time) == 0).time;
+        c.timeCursor = latest.add(const Duration(minutes: 1));
+        _store.saveChat(c);
+        // The time shows in the simulator row.
+        _store.setToggle(controlsHiddenKey(_id), false);
+    }
+  }
+
+  /// Runs a bulk date change, offering to put the old dates back.
+  void _withUndo(String message, VoidCallback change) {
+    final c = _store.chat(_id)!;
+    final order = [...c.messages];
+    final times = {for (final m in order) m.id: m.time};
+    final cursor = c.timeCursor;
+    change();
+    _datesChanged();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(8, 0, 8, 100),
+        duration: const Duration(seconds: 4),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            if (!mounted || _store.chat(_id) != c) return;
+            for (final m in c.messages) {
+              m.time = times[m.id] ?? m.time;
+            }
+            // Equal times go back to their old order; newer messages stay last.
+            final place = {for (var i = 0; i < order.length; i++) order[i].id: i};
+            mergeSort<Message>(c.messages, compare: (a, b) {
+              final byTime = a.time.compareTo(b.time);
+              return byTime != 0
+                  ? byTime
+                  : (place[a.id] ?? order.length).compareTo(place[b.id] ?? order.length);
+            });
+            c.timeCursor = cursor;
+            _store.saveChat(c);
+            _datesChanged();
+          },
+        ),
+      ));
+  }
+
+  /// Moves the selected messages to one date, keeping their times of day.
+  Future<void> _redate(List<Message> picked) async {
+    final to = await pickDay(context, picked.first.time);
+    if (to == null || !mounted) return;
+    _withUndo('Messages moved to ${separatorLabel(to, _store.clock())}', () {
+      for (final m in picked) {
+        _store.updateMessage(
+            _id, m.id, (m) => m.time = addDays(m.time, daysBetween(m.time, to)));
+      }
+    });
+    setState(_selected.clear);
   }
 
   // Playback
@@ -438,6 +552,7 @@ class _ChatScreenState extends State<ChatScreen> {
           m.forwardedFrom == null &&
           (m.type == MessageType.text || m.type == MessageType.photo || m.type == MessageType.video))
         (MessageAction.edit, Icons.edit_outlined, 'Edit'),
+      (MessageAction.time, Icons.schedule, 'Change time'),
       (MessageAction.customize, Icons.tune, 'Customize'),
       if (!service && writable)
         (MessageAction.pin, Icons.push_pin_outlined, m.pinned ? 'Unpin' : 'Pin'),
@@ -454,6 +569,8 @@ class _ChatScreenState extends State<ChatScreen> {
         await _copy([m]);
       case MessageAction.edit:
         _startEdit(m);
+      case MessageAction.time:
+        await _changeTime(m);
       case MessageAction.customize:
         _focus.unfocus();
         if (_editing != null) _cancelHeader();
@@ -501,144 +618,262 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  PreferredSizeWidget _appBar(Chat c) {
+  void _editProfile(Chat c) {
+    _focus.unfocus();
+    if (c.kind == ChatKind.saved) {
+      push(context, ChatInfoScreen(chatId: _id));
+    } else {
+      showQuickEdit(context, _id);
+    }
+  }
+
+  List<Widget> _headerRow(Chat c) {
+    Widget button(String tooltip, IconData icon, VoidCallback? onPressed) =>
+        IconButton(tooltip: tooltip, icon: Icon(icon, size: 24), onPressed: onPressed);
+    const gap = SizedBox(width: 6);
+
     if (_selected.isNotEmpty) {
       final picked = c.messages.where((m) => _selected.contains(m.id)).toList();
-      return AppBar(
-        leading: IconButton(
-            tooltip: 'Cancel selection',
-            icon: const Icon(Icons.close),
-            onPressed: () => setState(_selected.clear)),
-        title: Text('${picked.length}'),
-        actions: [
-          IconButton(
-              tooltip: 'Copy',
-              icon: const Icon(Icons.copy),
-              onPressed: () async {
-                await _copy(picked);
-                if (mounted) setState(_selected.clear);
-              }),
-          IconButton(
-              tooltip: 'Forward',
-              icon: const Icon(Icons.shortcut),
-              onPressed: () => _forward(context, picked)),
-          IconButton(
-              tooltip: 'Delete',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _delete({..._selected})),
-        ],
-      );
+      return [
+        HeaderButtons(children: [
+          button('Cancel selection', Icons.close, () => setState(_selected.clear)),
+        ]),
+        gap,
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: HeaderButtons(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text('${picked.length}',
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w500,
+                        color: context.tg.actionBarText)),
+              ),
+            ]),
+          ),
+        ),
+        HeaderButtons(children: [
+          button('Change date', Icons.edit_calendar_outlined, () => _redate(picked)),
+          button('Copy', Icons.copy, () async {
+            await _copy(picked);
+            if (mounted) setState(_selected.clear);
+          }),
+          button('Forward', Icons.shortcut, () => _forward(context, picked)),
+          button('Delete', Icons.delete_outline, () => _delete({..._selected})),
+        ]),
+      ];
     }
     if (_searching) {
-      return AppBar(
-        leading: IconButton(
-            tooltip: 'Close search',
-            icon: const Icon(Icons.arrow_back),
-            onPressed: _closeSearch),
-        title: TextField(
-          controller: _search,
-          autofocus: true,
-          style: TextStyle(fontSize: 18, color: context.tg.actionBarText),
-          decoration: const InputDecoration(hintText: 'Search', border: InputBorder.none),
-          onChanged: (_) {
-            setState(() => _match = 0);
-            _showMatch();
-          },
+      return [
+        HeaderButtons(children: [button('Close search', Icons.arrow_back, _closeSearch)]),
+        gap,
+        Expanded(
+          child: FloatingPill(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Center(
+                child: TextField(
+                  controller: _search,
+                  autofocus: true,
+                  style: TextStyle(fontSize: 17, color: context.tg.actionBarText),
+                  decoration: const InputDecoration(
+                      isDense: true, hintText: 'Search', border: InputBorder.none),
+                  onChanged: (_) {
+                    setState(() => _match = 0);
+                    _showMatch();
+                  },
+                ),
+              ),
+            ),
+          ),
         ),
-      );
+      ];
     }
+    final blocked = _store.blocked.contains(c.contactId);
+    return [
+      HeaderButtons(children: [
+        button('Back', Icons.arrow_back, () => Navigator.maybePop(context)),
+      ]),
+      gap,
+      Expanded(child: _titlePill(c)),
+      gap,
+      HeaderButtons(
+        children: _replay != null
+            ? [
+                TextButton(
+                  onPressed: () {
+                    final i = playbackSpeeds.indexOf(_speed);
+                    setState(() => _speed = playbackSpeeds[(i + 1) % playbackSpeeds.length]);
+                    _queue();
+                    setState(() => _replayActing = false);
+                  },
+                  child: Text('${_speed == _speed.round() ? _speed.round() : _speed}x'),
+                ),
+                button('Stop playback', Icons.stop_circle_outlined, _stopReplay),
+              ]
+            : [
+                button('Search', Icons.search, () {
+                  _focus.unfocus();
+                  setState(() => _searching = true);
+                }),
+                PopupMenuButton<String>(
+                  tooltip: 'More options',
+                  icon: const Icon(Icons.more_vert, size: 24),
+                  onSelected: (v) => _overflow(v, c),
+                  itemBuilder: (_) => [
+                    if (_store.toggle(controlsHiddenKey(c.id), fallback: false))
+                      _menuItem('show', Icons.visibility_outlined, 'Show simulator controls'),
+                    if (c.kind != ChatKind.saved)
+                      _menuItem('edit', Icons.manage_accounts_outlined, 'Edit name, photo & status'),
+                    if (c.kind == ChatKind.private && c.contactId != null && !blocked)
+                      _menuItem('call', Icons.call_outlined, 'Call'),
+                    _menuItem('sim', Icons.theater_comedy_outlined, 'Simulator'),
+                    if (c.kind != ChatKind.saved)
+                      _menuItem(
+                          'mute',
+                          c.muted ? Icons.volume_up_outlined : Icons.volume_off_outlined,
+                          c.muted ? 'Unmute' : 'Mute'),
+                    _menuItem('clear', Icons.cleaning_services_outlined, 'Clear history'),
+                    _menuItem(
+                        'delete',
+                        Icons.delete_outline,
+                        c.kind == ChatKind.group || c.kind == ChatKind.channel
+                            ? 'Leave and delete'
+                            : 'Delete chat'),
+                  ],
+                ),
+              ],
+      ),
+    ];
+  }
+
+  /// Avatar (quick edit) and name with status (chat details).
+  Widget _titlePill(Chat c) {
     final subtitle = _subtitle(c);
     final highlighted = subtitle == 'online' || subtitle.endsWith('…');
     final secretColor = isDark(context) ? const Color(0xFF6FD06F) : const Color(0xFF2E9A3A);
-    final hidden = _store.toggle(controlsHiddenKey(c.id), fallback: false);
     final saved = c.kind == ChatKind.saved;
-    return AppBar(
-      titleSpacing: 0,
-      leadingWidth: 48,
-      leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.maybePop(context)),
-      title: InkWell(
-        key: const ValueKey('chat-header'),
-        onTap: () => push(context, ChatInfoScreen(chatId: _id)),
-        child: Row(children: [
-          Avatar(id: c.id, name: c.title, size: 42, icon: saved ? Icons.bookmark : null),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                if (c.secret) ...[
-                  Icon(Icons.lock, size: 16, color: secretColor, semanticLabel: 'Secret chat'),
-                  const SizedBox(width: 3),
-                ],
-                Flexible(
-                  child: Text(c.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w500,
-                          color: c.secret ? secretColor : null)),
-                ),
-                if (c.verified) ...[
-                  const SizedBox(width: 4),
-                  Icon(Icons.verified, size: 17, color: context.tg.accent),
-                ],
-                if (c.muted) ...[
-                  const SizedBox(width: 4),
-                  Icon(Icons.volume_off, size: 16, color: context.tg.actionBarSubtitle),
-                ],
-              ]),
-              if (subtitle.isNotEmpty)
-                Text(subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 14,
-                        color: highlighted ? context.tg.accent : context.tg.actionBarSubtitle)),
-            ]),
+    return FloatingPill(
+      child: Row(children: [
+        Semantics(
+          button: true,
+          label: saved ? 'Chat details' : 'Edit name, photo and status',
+          child: InkWell(
+            key: const ValueKey('header-avatar'),
+            customBorder: const CircleBorder(),
+            onTap: () => _editProfile(c),
+            child: SizedBox(
+              width: 44,
+              height: headerHeight,
+              child: Center(
+                child: Avatar(
+                    id: c.id,
+                    // A chat titled by phone number keeps the person's initials.
+                    name: c.title.startsWith('+')
+                        ? _store.contact(c.contactId)?.name ?? c.title
+                        : c.title,
+                    size: 38,
+                    icon: saved ? Icons.bookmark : null),
+              ),
+            ),
           ),
+        ),
+        Expanded(
+          child: InkWell(
+            key: const ValueKey('chat-header'),
+            onTap: () => push(context, ChatInfoScreen(chatId: _id)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: headerHeight),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(5, 2, 12, 2),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        if (c.secret) ...[
+                          Icon(Icons.lock, size: 15, color: secretColor, semanticLabel: 'Secret chat'),
+                          const SizedBox(width: 3),
+                        ],
+                        Flexible(
+                          child: Text(c.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 17,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.secret ? secretColor : context.tg.actionBarText)),
+                        ),
+                        if (c.verified) ...[
+                          const SizedBox(width: 4),
+                          Icon(Icons.verified, size: 16, color: context.tg.accent),
+                        ],
+                        if (c.muted) ...[
+                          const SizedBox(width: 4),
+                          Icon(Icons.volume_off, size: 14, color: context.tg.actionBarSubtitle),
+                        ],
+                      ]),
+                      if (subtitle.isNotEmpty)
+                        Text(subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13,
+                                height: 1.25,
+                                color: highlighted
+                                    ? context.tg.accent
+                                    : context.tg.actionBarSubtitle)),
+                    ]),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _addContactBar(Chat c) {
+    final name = (_store.contact(c.contactId)?.name ?? c.title).split(' ').first;
+    void close() {
+      c.addContactBar = false;
+      _store.saveChat(c);
+    }
+
+    return HeaderBar(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 41),
+        child: Row(children: [
+          const SizedBox(width: 44),
+          Expanded(
+            child: InkWell(
+              onTap: () {
+                close();
+                toast(context, '$name added to contacts');
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 41),
+                child: Center(
+                  heightFactor: 1,
+                  child: Text('Add $name to Contacts',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w500, color: context.tg.accent)),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+              tooltip: 'Dismiss',
+              style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 40),
+              padding: EdgeInsets.zero,
+              icon: Icon(Icons.close, size: 22, color: context.tg.secondaryText),
+              onPressed: close),
         ]),
       ),
-      actions: _replay != null
-          ? [
-              TextButton(
-                onPressed: () {
-                  final i = playbackSpeeds.indexOf(_speed);
-                  setState(() => _speed = playbackSpeeds[(i + 1) % playbackSpeeds.length]);
-                  _queue();
-                  setState(() => _replayActing = false);
-                },
-                child: Text('${_speed == _speed.round() ? _speed.round() : _speed}x'),
-              ),
-              IconButton(
-                  tooltip: 'Stop playback',
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  onPressed: _stopReplay),
-            ]
-          : [
-        if (c.kind == ChatKind.private && c.contactId != null && !_store.blocked.contains(c.contactId))
-          IconButton(
-              tooltip: 'Call',
-              icon: const Icon(Icons.call_outlined),
-              onPressed: () => push(context, CallScreen(contactId: c.contactId!))),
-        PopupMenuButton<String>(
-          tooltip: 'More options',
-          onSelected: (v) => _overflow(v, c),
-          itemBuilder: (_) => [
-            if (hidden) _menuItem('show', Icons.visibility_outlined, 'Show simulator controls'),
-            _menuItem('sim', Icons.theater_comedy_outlined, 'Simulator'),
-            _menuItem('search', Icons.search, 'Search'),
-            if (!saved)
-              _menuItem('mute', c.muted ? Icons.volume_up_outlined : Icons.volume_off_outlined,
-                  c.muted ? 'Unmute' : 'Mute'),
-            _menuItem('clear', Icons.cleaning_services_outlined, 'Clear history'),
-            _menuItem('delete', Icons.delete_outline,
-                c.kind == ChatKind.group || c.kind == ChatKind.channel ? 'Leave and delete' : 'Delete chat'),
-          ],
-        ),
-      ],
     );
   }
 
@@ -647,7 +882,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Row(children: [
           Icon(icon, color: context.tg.secondaryText),
           const SizedBox(width: 16),
-          Text(label),
+          Flexible(child: Text(label)),
         ]),
       );
 
@@ -657,9 +892,10 @@ class _ChatScreenState extends State<ChatScreen> {
         await _simulator();
       case 'show':
         _store.setToggle(controlsHiddenKey(_id), false);
-      case 'search':
-        _focus.unfocus();
-        setState(() => _searching = true);
+      case 'edit':
+        _editProfile(c);
+      case 'call':
+        await push(context, CallScreen(contactId: c.contactId!));
       case 'mute':
         _store.updateChat(_id, muted: !c.muted);
         toast(context, c.muted ? 'Notifications muted' : 'Notifications unmuted');
@@ -715,47 +951,36 @@ class _ChatScreenState extends State<ChatScreen> {
       _showMatch();
     }
 
-    return Material(
-      color: context.tg.surface,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 52,
-          child: Row(children: [
-            const SizedBox(width: 18),
-            Expanded(
-              child: Text(
-                  _search.text.trim().isEmpty
-                      ? 'Type to search'
-                      : found.isEmpty
-                          ? 'No results'
-                          : '${_match + 1} of ${found.length}',
-                  style: TextStyle(color: context.tg.secondaryText, fontSize: 15)),
-            ),
-            IconButton(
-                tooltip: 'Older result',
-                icon: const Icon(Icons.keyboard_arrow_up),
-                onPressed: _match < found.length - 1 ? () => move(1) : null),
-            IconButton(
-                tooltip: 'Newer result',
-                icon: const Icon(Icons.keyboard_arrow_down),
-                onPressed: _match > 0 && found.isNotEmpty ? () => move(-1) : null),
-          ]),
-        ),
+    return _bottomPill(Row(children: [
+      const SizedBox(width: 18),
+      Expanded(
+        child: Text(
+            _search.text.trim().isEmpty
+                ? 'Type to search'
+                : found.isEmpty
+                    ? 'No results'
+                    : '${_match + 1} of ${found.length}',
+            style: TextStyle(color: context.tg.secondaryText, fontSize: 15)),
       ),
-    );
+      IconButton(
+          tooltip: 'Older result',
+          icon: const Icon(Icons.keyboard_arrow_up),
+          onPressed: _match < found.length - 1 ? () => move(1) : null),
+      IconButton(
+          tooltip: 'Newer result',
+          icon: const Icon(Icons.keyboard_arrow_down),
+          onPressed: _match > 0 && found.isNotEmpty ? () => move(-1) : null),
+    ]));
   }
 
   // Body pieces
 
-  Widget _pinnedBar(Chat c, List<Message> visible) {
+  Widget? _pinnedBar(Chat c, List<Message> visible) {
     final pins = visible.where((m) => m.pinned).toList().reversed.toList();
-    if (pins.isEmpty) return const SizedBox.shrink();
+    if (pins.isEmpty) return null;
     final i = _pin % pins.length;
     final m = pins[i];
-    return Material(
-      color: context.tg.surface,
-      elevation: 1,
+    return HeaderBar(
       child: InkWell(
         key: const ValueKey('pinned-bar'),
         onTap: () {
@@ -812,19 +1037,45 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _pillBody(String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(
+          color: isDark(context) ? const Color(0xB3293542) : const Color(0x664A6B3A),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 13.5, height: 1.2, fontWeight: FontWeight.w500)),
+      );
+
   Widget _pill(String text) => Center(
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 24),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-          decoration: BoxDecoration(
-            color: isDark(context) ? const Color(0x99354251) : const Color(0x664A6B3A),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 24),
+          child: _pillBody(text),
         ),
       );
+
+  /// The date above a day's messages; tapping it changes dates.
+  Widget _datePill(DateTime day) {
+    final enabled = _selected.isEmpty && _replay == null;
+    return Center(
+      child: Semantics(
+        button: enabled,
+        hint: enabled ? 'Change dates' : null,
+        child: GestureDetector(
+          key: ValueKey('date-${day.year}-${day.month}-${day.day}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => _dates(day) : null,
+          // Padded to a 40 dp target.
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 11, 24, 7),
+            child: _pillBody(separatorLabel(day, _store.clock())),
+          ),
+        ),
+      ),
+    );
+  }
 
   bool _sameGroup(Message a, Message b) =>
       a.type != MessageType.service &&
@@ -834,6 +1085,41 @@ class _ChatScreenState extends State<ChatScreen> {
       (_store.chat(_id)?.kind != ChatKind.group || a.senderName == b.senderName) &&
       DateUtils.isSameDay(a.time, b.time) &&
       b.time.difference(a.time).inMinutes.abs() < 10;
+
+  /// A group member's picture; holding it edits that person.
+  Widget _senderAvatar(Message m) {
+    final person = _store.contact(m.senderId);
+    final avatar = Avatar(
+        // By id when that finds a chosen picture.
+        id: person?.photo != null ? m.senderId! : m.senderName!,
+        name: m.senderName!,
+        size: 38);
+    if (person == null) return avatar;
+    return Semantics(
+      label: 'Hold to edit ${person.name}',
+      child: GestureDetector(
+        key: ValueKey('avatar-${m.id}'),
+        onLongPress: () {
+          HapticFeedback.mediumImpact();
+          _focus.unfocus();
+          showQuickEditPerson(context, person.id);
+        },
+        child: avatar,
+      ),
+    );
+  }
+
+  /// Taps just beside a message's time count as taps on it.
+  void _tapNearTime(Message m, Offset at) {
+    final box = _timeKeys[m.id]?.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final target = Rect.fromCenter(
+        center: rect.center,
+        width: rect.width < 32 ? 40 : rect.width + 8,
+        height: 40);
+    if (target.contains(at)) _changeTime(m);
+  }
 
   Widget _row(Chat c, List<Message> messages, int index, double width) {
     final m = messages[index];
@@ -858,7 +1144,8 @@ class _ChatScreenState extends State<ChatScreen> {
         message: m,
         joinedAbove: joinedAbove,
         lastInGroup: last,
-        maxWidth: width - 72 - (groupIncoming ? 46 : 0),
+        maxWidth: width - 58 - (groupIncoming ? 44 : 0),
+        timeKey: _timeKeys.putIfAbsent(m.id, GlobalKey.new),
         actions: BubbleActions(
           openPhoto: (p) {
             _focus.unfocus();
@@ -877,25 +1164,21 @@ class _ChatScreenState extends State<ChatScreen> {
           },
           react: (m, e) => _store.react(_id, m.id, e),
           vote: (m, i) => _store.vote(_id, m.id, i),
+          changeTime: (m) => unawaited(_changeTime(m)),
+          download: (m) => _store.updateMessage(_id, m.id, (m) => m.notDownloaded = false),
         ),
       );
       content = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 11),
         child: Row(
           mainAxisAlignment: m.outgoing ? MainAxisAlignment.end : MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             if (groupIncoming)
               SizedBox(
-                width: 46,
+                width: 44,
                 child: last && m.senderName != null
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: Avatar(
-                            // By id when that finds a chosen picture.
-                            id: _store.contact(m.senderId)?.photo != null ? m.senderId! : m.senderName!,
-                            name: m.senderName!,
-                            size: 38))
+                    ? Align(alignment: Alignment.centerLeft, child: _senderAvatar(m))
                     : null,
               ),
             bubble,
@@ -915,7 +1198,7 @@ class _ChatScreenState extends State<ChatScreen> {
       key: _keys.putIfAbsent(m.id, GlobalKey.new),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (newDay) _pill(dayLabel(m.time, _store.clock())),
+        if (newDay) _datePill(DateUtils.dateOnly(m.time)),
         if (m.id == _unreadFrom && _replay == null)
           Container(
             margin: const EdgeInsets.symmetric(vertical: 4),
@@ -929,6 +1212,9 @@ class _ChatScreenState extends State<ChatScreen> {
           key: ValueKey('message-${m.id}'),
           behavior: HitTestBehavior.opaque,
           onTap: selecting ? toggle : null,
+          onTapUp: selecting || m.type == MessageType.service
+              ? null
+              : (d) => _tapNearTime(m, d.globalPosition),
           onDoubleTap: !selecting && m.type != MessageType.service
               ? () {
                   HapticFeedback.lightImpact();
@@ -942,7 +1228,7 @@ class _ChatScreenState extends State<ChatScreen> {
             color: selected || _highlight == m.id
                 ? context.tg.accent.withValues(alpha: 0.22)
                 : context.tg.accent.withValues(alpha: 0),
-            padding: EdgeInsets.only(top: 1, bottom: last ? 3 : 0),
+            padding: EdgeInsets.only(top: 1, bottom: last ? 5 : 1),
             child: Row(children: [
               if (selecting)
                 Padding(
@@ -998,24 +1284,30 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _bottomButton(String label, VoidCallback onPressed, {Color? color}) => Material(
-        color: context.tg.surface,
-        child: SafeArea(
-          top: false,
-          child: InkWell(
-            onTap: onPressed,
-            child: SizedBox(
-              height: 52,
-              width: double.infinity,
-              child: Center(
-                child: Text(label,
-                    style: TextStyle(
-                        color: color ?? context.tg.accent, fontSize: 15, fontWeight: FontWeight.w500)),
-              ),
-            ),
+  /// What stands in for the composer: a single floating pill.
+  Widget _bottomPill(Widget child) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(7, 4, 7, 8),
+          child: FloatingPill(
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: child),
           ),
         ),
       );
+
+  Widget _bottomButton(String label, VoidCallback onPressed, {Color? color}) =>
+      _bottomPill(InkWell(
+        onTap: onPressed,
+        child: SizedBox(
+          height: 44,
+          width: double.infinity,
+          child: Center(
+            child: Text(label,
+                style: TextStyle(
+                    color: color ?? context.tg.accent, fontSize: 15, fontWeight: FontWeight.w500)),
+          ),
+        ),
+      ));
 
   Widget _bottom(Chat c) {
     // The composer stays on screen for recordings, but does nothing.
@@ -1114,6 +1406,9 @@ class _ChatScreenState extends State<ChatScreen> {
         ? _replayKind == ActivityKind.typing
         : _store.activities[c.id]?.kind == ActivityKind.typing;
 
+    final plain = _selected.isEmpty && !_searching;
+    final pinned = _pinnedBar(c, messages);
+
     return PopScope(
       canPop: _selected.isEmpty && !_searching && _replay == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -1128,11 +1423,9 @@ class _ChatScreenState extends State<ChatScreen> {
       },
       child: EmojiText(
         child: Scaffold(
-          appBar: _appBar(c),
           body: Stack(children: [
             Positioned.fill(child: Wallpaper(color: c.wallpaper)),
             Column(children: [
-              _pinnedBar(c, messages),
               Expanded(
                 child: Stack(children: [
                   if (messages.isEmpty && !typing && _replay == null)
@@ -1141,18 +1434,21 @@ class _ChatScreenState extends State<ChatScreen> {
                     LayoutBuilder(
                       builder: (context, box) => Align(
                         alignment: Alignment.topCenter,
-                        child: ListView.builder(
-                          controller: _scroll,
-                          reverse: true,
-                          // A short history sits at the bottom, above the composer.
-                          padding: const EdgeInsets.only(top: 4, bottom: 2),
-                          itemCount: messages.length + (typing ? 1 : 0),
-                          itemBuilder: (_, i) {
-                            if (typing && i == 0) return const TypingBubble();
-                            final index = messages.length - 1 - i + (typing ? 1 : 0);
-                            final row = _row(c, messages, index, box.maxWidth);
-                            return _replay == null ? row : IgnorePointer(child: row);
-                          },
+                        child: ValueListenableBuilder<double>(
+                          valueListenable: _headerSpace,
+                          builder: (context, space, _) => ListView.builder(
+                            controller: _scroll,
+                            reverse: true,
+                            // A short history sits at the bottom, above the composer.
+                            padding: EdgeInsets.only(top: space + 2, bottom: 2),
+                            itemCount: messages.length + (typing ? 1 : 0),
+                            itemBuilder: (_, i) {
+                              if (typing && i == 0) return const TypingBubble();
+                              final index = messages.length - 1 - i + (typing ? 1 : 0);
+                              final row = _row(c, messages, index, box.maxWidth);
+                              return _replay == null ? row : IgnorePointer(child: row);
+                            },
+                          ),
                         ),
                       ),
                     ),
@@ -1176,13 +1472,27 @@ class _ChatScreenState extends State<ChatScreen> {
                           heroTag: null,
                           tooltip: 'Scroll to bottom',
                           shape: const CircleBorder(),
-                          backgroundColor: context.tg.surface,
+                          backgroundColor: pillColor(context),
                           foregroundColor: context.tg.secondaryText,
                           onPressed: _toBottom,
                           child: const Icon(Icons.keyboard_arrow_down, size: 28),
                         ),
                       ),
                     ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: MeasureHeight(
+                      onChange: (h) {
+                        if (mounted) _headerSpace.value = h;
+                      },
+                      child: ChatHeader(row: _headerRow(c), bars: [
+                        if (plain && _replay == null && c.addContactBar) _addContactBar(c),
+                        ?pinned,
+                      ]),
+                    ),
+                  ),
                 ]),
               ),
               _bottom(c),

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -52,6 +53,117 @@ class MessagePhoto extends StatelessWidget {
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => const MissingMedia(label: 'Photo'));
   }
+}
+
+/// Shown size of a message's file; samples without bytes get a made-up one.
+String mediaSizeLabel(Message m) => m.fileSize > 0
+    ? sizeLabel(m.fileSize)
+    : m.type == MessageType.file
+        ? '${120 + m.text.length * 37} KB'
+        : sizeLabel(90000 + (m.seed * 26627 + m.id.length * 4099) % 400000);
+
+/// The download arrow of a file not yet on the device. Tapping [start] fills a
+/// short progress ring, after which [done] is called.
+class DownloadButton extends StatefulWidget {
+  const DownloadButton({super.key, required this.builder, required this.done, this.color});
+  final Widget Function(VoidCallback start, Widget button) builder;
+  final VoidCallback done;
+
+  /// Circle colour.
+  final Color? color;
+
+  @override
+  State<DownloadButton> createState() => _DownloadButtonState();
+}
+
+class _DownloadButtonState extends State<DownloadButton> {
+  bool _loading = false;
+
+  void _start() {
+    if (!_loading) setState(() => _loading = true);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(
+        _start,
+        Container(
+          width: 44,
+          height: 44,
+          decoration:
+              BoxDecoration(shape: BoxShape.circle, color: widget.color ?? const Color(0x8C000000)),
+          child: _loading
+              ? TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.05, end: 1),
+                  duration: const Duration(milliseconds: 600),
+                  onEnd: widget.done,
+                  builder: (_, v, _) => Stack(alignment: Alignment.center, children: [
+                    CircularProgressIndicator(value: v, strokeWidth: 2.5, color: Colors.white),
+                    const Icon(Icons.close, color: Colors.white, size: 20),
+                  ]),
+                )
+              : const Icon(Icons.arrow_downward, color: Colors.white, size: 26),
+        ),
+      );
+}
+
+/// A photo or video that has not been downloaded: blurred, with its size.
+class NotDownloaded extends StatelessWidget {
+  const NotDownloaded({
+    super.key,
+    required this.message,
+    required this.from,
+    required this.onDownload,
+    required this.child,
+  });
+  final Message message;
+
+  /// Sender named beside the size; empty for none.
+  final String from;
+  final VoidCallback onDownload;
+  final Widget child;
+
+  String get _size {
+    final label = mediaSizeLabel(message);
+    final bytes = message.fileSize;
+    // Telegram keeps one decimal here, e.g. "113.9 KB".
+    return bytes >= 10240 && bytes < 1024 * 1024 ? '${(bytes / 1024).toStringAsFixed(1)} KB' : label;
+  }
+
+  @override
+  Widget build(BuildContext context) => DownloadButton(
+        done: onDownload,
+        builder: (start, button) => Semantics(
+          button: true,
+          label: 'Download, $_size',
+          child: GestureDetector(
+            key: ValueKey('download-${message.id}'),
+            onTap: start,
+            child: Stack(fit: StackFit.expand, children: [
+              ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.clamp),
+                child: child,
+              ),
+              const ColoredBox(color: Color(0x80000000)),
+              Center(child: button),
+              Positioned(
+                left: 10,
+                right: 10,
+                top: 6,
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: _size),
+                    if (from.isNotEmpty)
+                      TextSpan(text: ' $from', style: const TextStyle(color: Color(0xFF6EC1FF))),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
 }
 
 /// Still face of a video message: play button and length.

@@ -97,6 +97,7 @@ class Message {
     this.fileName,
     this.fileSize = 0,
     this.manualStatus = false,
+    this.notDownloaded = false,
   })  : options = options ?? [],
         votes = votes ?? [],
         reactions = reactions ?? {};
@@ -123,6 +124,9 @@ class Message {
   /// The status was chosen by the user, so nothing adjusts it.
   bool manualStatus;
   bool edited, pinned;
+
+  /// Media shown blurred with a download button until tapped.
+  bool notDownloaded;
 
   /// Seed for locally generated artwork and waveforms.
   final int seed;
@@ -176,6 +180,7 @@ class Message {
         'fileName': fileName,
         'fileSize': fileSize,
         'manualStatus': manualStatus,
+        'notDownloaded': notDownloaded,
       };
 
   factory Message.fromJson(Map<String, dynamic> j) => Message(
@@ -203,6 +208,7 @@ class Message {
         fileName: j['fileName'],
         fileSize: j['fileSize'] ?? 0,
         manualStatus: j['manualStatus'] ?? false,
+        notDownloaded: j['notDownloaded'] ?? false,
       );
 }
 
@@ -230,6 +236,7 @@ class Chat {
     this.secret = false,
     this.asSenderId,
     this.timeCursor,
+    this.addContactBar = false,
   })  : messages = messages ?? [],
         memberIds = memberIds ?? [];
 
@@ -262,6 +269,9 @@ class Chat {
 
   /// When set, the next message gets this time and the cursor advances.
   DateTime? timeCursor;
+
+  /// Whether the "Add to Contacts" bar shows under the header.
+  bool addContactBar;
   int unread, memberCount;
   final List<Message> messages;
 
@@ -290,6 +300,7 @@ class Chat {
         'secret': secret,
         'asSenderId': asSenderId,
         'timeCursor': timeCursor?.toIso8601String(),
+        'addContactBar': addContactBar,
       };
 
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
@@ -315,6 +326,7 @@ class Chat {
         secret: j['secret'] ?? false,
         asSenderId: j['asSenderId'],
         timeCursor: DateTime.tryParse(j['timeCursor'] ?? ''),
+        addContactBar: j['addContactBar'] ?? false,
       );
 }
 

@@ -114,17 +114,18 @@ class SectionGap extends StatelessWidget {
 }
 
 class SettingsRow extends StatelessWidget {
-  const SettingsRow({super.key, required this.title, this.subtitle, this.icon, this.value, this.onTap, this.trailing, this.color});
+  const SettingsRow({super.key, required this.title, this.subtitle, this.icon, this.value, this.onTap, this.onLongPress, this.trailing, this.color});
   final String title;
   final String? subtitle, value;
   final IconData? icon;
-  final VoidCallback? onTap;
+  final VoidCallback? onTap, onLongPress;
   final Widget? trailing;
   final Color? color;
 
   @override
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 50),
           child: Padding(
@@ -213,6 +214,38 @@ void toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+}
+
+/// Asks before edits are lost by leaving a screen.
+class UnsavedGuard extends StatelessWidget {
+  const UnsavedGuard({super.key, required this.dirty, required this.onSave, required this.child});
+  final bool dirty;
+  final VoidCallback onSave;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !dirty,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          final navigator = Navigator.of(context);
+          final save = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Save changes?'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text('Discard', style: TextStyle(color: ctx.tg.destructive))),
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+              ],
+            ),
+          );
+          if (save == null) return;
+          save ? onSave() : navigator.pop();
+        },
+        child: child,
+      );
 }
 
 Future<T?> push<T>(BuildContext context, Widget page) =>

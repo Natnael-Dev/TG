@@ -22,9 +22,9 @@ List<Contact> sortedContacts(List<Contact> contacts, {required bool byName}) {
 }
 
 class ContactRow extends StatelessWidget {
-  const ContactRow(this.contact, {super.key, this.onTap, this.onLongPress, this.trailing, this.selected = false});
+  const ContactRow(this.contact, {super.key, this.onTap, this.onLongPress, this.onAvatarLongPress, this.trailing, this.selected = false});
   final Contact contact;
-  final VoidCallback? onTap, onLongPress;
+  final VoidCallback? onTap, onLongPress, onAvatarLongPress;
   final Widget? trailing;
   final bool selected;
 
@@ -38,7 +38,11 @@ class ContactRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         child: Row(children: [
           Stack(children: [
-            Avatar(id: contact.id, name: contact.name, size: 46),
+            GestureDetector(
+              key: ValueKey('avatar-${contact.id}'),
+              onLongPress: onAvatarLongPress,
+              child: Avatar(id: contact.id, name: contact.name, size: 46),
+            ),
             if (selected)
               Positioned(
                 right: 0,

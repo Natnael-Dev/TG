@@ -11,6 +11,7 @@ import '../../widgets/format.dart';
 import 'chat_common.dart';
 import 'devices.dart';
 import 'emoji_panel.dart';
+import 'painters.dart';
 
 /// Title and preview shown above the input while replying or editing.
 typedef ComposerContext = ({IconData icon, String title, String text});
@@ -213,18 +214,26 @@ class _ComposerState extends State<Composer> {
     widget.onVoice(seconds, media);
   }
 
-  Widget _iconButton(String tooltip, IconData icon, VoidCallback onPressed) => IconButton(
+  Widget _iconButton(String tooltip, Widget icon, VoidCallback onPressed) => IconButton(
         tooltip: tooltip,
-        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+        style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        constraints: const BoxConstraints.tightFor(width: 42, height: 42),
         padding: EdgeInsets.zero,
         color: context.tg.secondaryText,
-        icon: Icon(icon, size: 26),
+        icon: icon,
         onPressed: onPressed,
       );
 
   Widget _input() => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        _iconButton(_emoji ? 'Keyboard' : 'Emoji',
-            _emoji ? Icons.keyboard_outlined : Icons.sentiment_satisfied_alt, _toggleEmoji),
+        const SizedBox(width: 2),
+        _iconButton(
+            _emoji ? 'Keyboard' : 'Emoji',
+            _emoji
+                ? const Icon(Icons.keyboard_outlined, size: 25)
+                : CustomPaint(
+                    size: const Size.square(23), painter: StickerIconPainter(context.tg.secondaryText)),
+            _toggleEmoji),
+        const SizedBox(width: 2),
         Expanded(
           child: TextField(
             controller: widget.controller,
@@ -232,23 +241,31 @@ class _ComposerState extends State<Composer> {
             minLines: 1,
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
-            style: TextStyle(fontSize: 18, color: context.tg.text, fontFamilyFallback: emojiFallback),
+            style: TextStyle(
+                fontSize: 17,
+                height: 1.25,
+                color: context.tg.text,
+                fontFamilyFallback: emojiFallback),
             decoration: InputDecoration(
               isDense: true,
               hintText: 'Message',
-              hintStyle: TextStyle(fontSize: 18, color: context.tg.secondaryText),
+              hintStyle: TextStyle(fontSize: 17, height: 1.25, color: context.tg.secondaryText),
               border: InputBorder.none,
-              contentPadding: const EdgeInsets.fromLTRB(4, 11, 4, 11),
+              contentPadding: const EdgeInsets.fromLTRB(2, 10.5, 2, 10.5),
             ),
           ),
         ),
-        if (!widget.editing) _iconButton('Attach', Icons.attach_file, widget.onAttach),
+        if (!widget.editing)
+          _iconButton(
+              'Attach',
+              Transform.rotate(angle: 0.785, child: const Icon(Icons.attach_file, size: 25)),
+              widget.onAttach),
       ]);
 
   Widget _recordingBar() {
     final blink = (_ticks ~/ 5).isEven;
     return SizedBox(
-      height: 44,
+      height: 42,
       child: Row(children: [
         const SizedBox(width: 16),
         Icon(Icons.circle, size: 11, color: context.tg.destructive.withValues(alpha: blink ? 1 : 0.3)),
@@ -284,13 +301,18 @@ class _ComposerState extends State<Composer> {
   Widget _actionButton() {
     final sendMode = widget.editing || widget.controller.text.trim().isNotEmpty;
     final big = _recording && !_locked;
-    Widget circle(IconData icon, {required bool filled, double size = 44}) => AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-              shape: BoxShape.circle, color: filled ? context.tg.accent : context.tg.surface),
-          child: Icon(icon, color: filled ? Colors.white : context.tg.secondaryText, size: 24),
+    // A 36 dp disc within a 42 dp target.
+    Widget circle(IconData icon) => SizedBox(
+          width: 42,
+          height: 42,
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: context.tg.unread),
+              child: Icon(icon, color: Colors.white, size: 21),
+            ),
+          ),
         );
 
     Widget child;
@@ -300,7 +322,7 @@ class _ComposerState extends State<Composer> {
         label: 'Send voice message',
         child: GestureDetector(
           onTap: () => _finish(send: true),
-          child: circle(Icons.send, filled: true),
+          child: circle(Icons.send),
         ),
       );
     } else if (sendMode && !_recording) {
@@ -311,7 +333,7 @@ class _ComposerState extends State<Composer> {
           key: const ValueKey('send'),
           onTap: widget.onSend,
           onLongPress: widget.onLongSend,
-          child: circle(widget.editing ? Icons.check : Icons.send, filled: true),
+          child: circle(widget.editing ? Icons.check : Icons.send),
         ),
       );
     } else {
@@ -331,14 +353,14 @@ class _ComposerState extends State<Composer> {
           child: GestureDetector(
             onHorizontalDragUpdate: (_) {},
             onVerticalDragUpdate: (_) {},
-            child: circle(big ? Icons.mic : Icons.mic_none, filled: big),
+            child: circle(big ? Icons.mic : Icons.mic_none),
           ),
         ),
       );
     }
     return SizedBox(
-      width: 44,
-      height: 44,
+      width: 42,
+      height: 42,
       child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
         if (big)
           Positioned(
@@ -346,7 +368,7 @@ class _ComposerState extends State<Composer> {
             child: Container(
               width: 36,
               height: 50,
-              decoration: BoxDecoration(color: context.tg.surface, borderRadius: BorderRadius.circular(18)),
+              decoration: BoxDecoration(color: pillColor(context), borderRadius: BorderRadius.circular(18)),
               child: Icon(Icons.lock_open, size: 20, color: context.tg.secondaryText),
             ),
           ),
@@ -355,8 +377,8 @@ class _ComposerState extends State<Composer> {
           maxHeight: 80,
           child: Center(
             child: Transform.translate(
-              offset: big ? const Offset(-12, -6) : Offset.zero,
-              child: Transform.scale(scale: big ? 1.7 : 1, child: child),
+              offset: big ? const Offset(-18, -6) : Offset.zero,
+              child: Transform.scale(scale: big ? 2 : 1, child: child),
             ),
           ),
         ),
@@ -367,11 +389,6 @@ class _ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final header = widget.header;
-    final island = BoxDecoration(
-      color: context.tg.surface,
-      borderRadius: BorderRadius.circular(22),
-      boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1))],
-    );
     return PopScope(
       canPop: !_emoji,
       onPopInvokedWithResult: (didPop, _) {
@@ -383,47 +400,53 @@ class _ComposerState extends State<Composer> {
           top: false,
           bottom: !_emoji,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(7, 4, 7, 8),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Expanded(
-                child: DecoratedBox(
-                  decoration: island,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      if (header != null)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 12, top: 4),
-                          child: Row(children: [
-                            Icon(header.icon, color: context.tg.accent, size: 22),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(header.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        color: context.tg.accent, fontWeight: FontWeight.w500, fontSize: 14)),
-                                Text(header.text,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: context.tg.secondaryText, fontSize: 14)),
-                              ]),
-                            ),
-                            _iconButton('Cancel', Icons.close, widget.onCancelHeader),
+            padding: const EdgeInsets.fromLTRB(7, 4, 7, 6),
+            // Not clipped, so the recording button can swell past the pill.
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: pillColor(context),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                    color: isDark(context) ? const Color(0x14FFFFFF) : const Color(0x0F000000)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1))
+                ],
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (header != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 14, top: 2),
+                      child: Row(children: [
+                        Icon(header.icon, color: context.tg.accent, size: 22),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(header.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: context.tg.accent,
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: 14)),
+                            Text(header.text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: context.tg.secondaryText, fontSize: 14)),
                           ]),
                         ),
-                      _recording ? _recordingBar() : _input(),
-                    ]),
-                  ),
-                ),
+                        _iconButton(
+                            'Cancel', const Icon(Icons.close, size: 24), widget.onCancelHeader),
+                      ]),
+                    ),
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Expanded(child: _recording ? _recordingBar() : _input()),
+                    _actionButton(),
+                  ]),
+                ]),
               ),
-              const SizedBox(width: 6),
-              DecoratedBox(
-                decoration: island.copyWith(boxShadow: _recording ? const [] : island.boxShadow),
-                child: _actionButton(),
-              ),
-            ]),
+            ),
           ),
         ),
         if (_emoji)

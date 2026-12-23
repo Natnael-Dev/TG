@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
-import '../../widgets/common.dart';
+import '../chat/chat_screen.dart';
 import '../pickers.dart';
 
 String _digits(String s) => s.replaceAll(RegExp(r'\D'), '');
@@ -47,8 +47,23 @@ class _AddContactScreenState extends State<AddContactScreen> {
     final store = context.store;
     final person = store.addContact(name, _phone.text.trim());
     if (_photo != null) store.saveContact(person..photo = _photo);
-    toast(context, '$name added to contacts');
-    Navigator.pop(context);
+    final navigator = Navigator.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('$name added to contacts'),
+        behavior: SnackBarBehavior.floating,
+        persist: false,
+        action: SnackBarAction(
+          label: 'Message',
+          onPressed: () {
+            if (store.contact(person.id) == null) return;
+            final chat = store.chatWithContact(person.id);
+            navigator.push(MaterialPageRoute<void>(builder: (_) => ChatScreen(chatId: chat.id)));
+          },
+        ),
+      ));
+    navigator.pop();
   }
 
   @override
@@ -89,8 +104,10 @@ class _AddContactScreenState extends State<AddContactScreen> {
               keyboardType: TextInputType.phone,
               onFieldSubmitted: (_) => _save(),
               decoration: const InputDecoration(
-                  labelText: 'Phone number', hintText: '+1 555 0100', border: OutlineInputBorder()),
-              validator: (v) => validatePhone(v ?? '', context.store.contacts.map((c) => c.phone)),
+                  labelText: 'Phone number (optional)', hintText: '+1 555 0100', border: OutlineInputBorder()),
+              validator: (v) => (v ?? '').trim().isEmpty
+                  ? null
+                  : validatePhone(v!, context.store.contacts.map((c) => c.phone)),
             ),
             const SizedBox(height: 16),
             Text('The contact is saved on this device only.',

@@ -144,6 +144,9 @@ class _PasscodeLockScreenState extends State<PasscodeLockScreen> {
   }
 }
 
+/// Walks through choosing a new passcode.
+Future<void> setUpPasscode(BuildContext context) => push(context, const _PasscodeSetupScreen());
+
 class _PasscodeSetupScreen extends StatefulWidget {
   const _PasscodeSetupScreen();
   @override

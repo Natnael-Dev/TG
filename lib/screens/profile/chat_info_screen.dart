@@ -11,6 +11,7 @@ import '../chat/chat_screen.dart';
 import 'edit_chat_screen.dart';
 import 'my_profile_screen.dart';
 import 'profile_header.dart';
+import 'quick_edit.dart';
 import 'shared_media.dart';
 
 class ChatInfoScreen extends StatefulWidget {
@@ -107,6 +108,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
             ],
             icon: kind == ChatKind.saved ? Icons.bookmark : null,
             topPadding: MediaQuery.paddingOf(context).top,
+            onAvatarTap: kind == ChatKind.saved ? null : () => showQuickEdit(context, chat.id),
           ),
         ),
         SliverList.list(children: [
@@ -224,6 +226,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
           m.senderName!,
     };
     Widget member(String id, String name, String status, VoidCallback? onTap) => ListTile(
+          onLongPress: id == me.id || store.contact(id) != null ? () => showQuickEditPerson(context, id) : null,
           leading: Avatar(id: id, name: name, size: 42),
           title: Text(name),
           subtitle: Text(status),

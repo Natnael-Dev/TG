@@ -45,10 +45,10 @@ class CountBadge extends StatelessWidget {
 }
 
 class ChatCell extends StatelessWidget {
-  const ChatCell({super.key, required this.chat, this.selected = false, this.onTap, this.onLongPress});
+  const ChatCell({super.key, required this.chat, this.selected = false, this.onTap, this.onLongPress, this.onAvatarLongPress});
   final Chat chat;
   final bool selected;
-  final VoidCallback? onTap, onLongPress;
+  final VoidCallback? onTap, onLongPress, onAvatarLongPress;
 
   Widget _preview(BuildContext context) {
     final c = context.tg;
@@ -96,7 +96,11 @@ class ChatCell extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(11, 9, 13, 9),
             child: Stack(children: [
-              ChatAvatar(chat),
+              GestureDetector(
+                key: ValueKey('avatar-${chat.id}'),
+                onLongPress: onAvatarLongPress,
+                child: ChatAvatar(chat),
+              ),
               if (selected)
                 Positioned(
                   right: 0,

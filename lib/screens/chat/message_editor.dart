@@ -22,7 +22,7 @@ class _MessageEditorState extends State<MessageEditor> {
   final _views = TextEditingController();
   final _duration = TextEditingController();
 
-  bool _loaded = false, _edited = false, _senderChanged = false;
+  bool _loaded = false, _edited = false, _senderChanged = false, _notDownloaded = false;
   String? _sender, _replyTo;
   late DateTime _time;
   late MessageStatus _status;
@@ -43,6 +43,7 @@ class _MessageEditorState extends State<MessageEditor> {
     _views.text = '${m.views}';
     _duration.text = '${m.duration}';
     _edited = m.edited;
+    _notDownloaded = m.notDownloaded;
     _sender = m.outgoing ? null : (m.senderId ?? chat.contactId ?? '');
     _replyTo = m.replyToId;
     _time = m.time;
@@ -77,6 +78,7 @@ class _MessageEditorState extends State<MessageEditor> {
       }
       if (m.outgoing) m.status = _status;
       m.edited = _edited;
+      m.notDownloaded = _notDownloaded;
       m.forwardedFrom = forwarded.isEmpty ? null : forwarded;
       m.replyToId = _replyTo;
       m.views = int.tryParse(_views.text) ?? m.views;
@@ -164,6 +166,13 @@ class _MessageEditorState extends State<MessageEditor> {
               if (picked != null && mounted) setState(() => _time = picked);
             },
           ),
+          if (const [MessageType.photo, MessageType.video, MessageType.file].contains(m.type))
+            SwitchRow(
+              title: 'Not downloaded yet',
+              subtitle: 'Blurred with a download button; tapping it downloads',
+              value: _notDownloaded,
+              onChanged: (v) => setState(() => _notDownloaded = v),
+            ),
           if (!service) ...[
             if (hasSides(store, chat))
               SettingsRow(

@@ -185,8 +185,7 @@ void main() {
 
   testWidgets('search finds and counts matches', (tester) async {
     await open(tester, 'h1');
-    await tapAndSettle(tester, find.byTooltip('More options'));
-    await tapAndSettle(tester, find.text('Search'));
+    await tapAndSettle(tester, find.byTooltip('Search'));
     await tester.enterText(find.byType(TextField).first, 'you');
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
@@ -196,7 +195,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('No results'), findsOneWidget);
     await tapAndSettle(tester, find.byTooltip('Close search'));
-    expect(find.byTooltip('Call'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsOneWidget);
   });
 
   testWidgets('overflow mutes and clears, then greeting restarts', (tester) async {
@@ -316,7 +315,10 @@ void main() {
   testWidgets('blocked user can be unblocked', (tester) async {
     final s = testStore()..setBlocked('c1', true);
     await open(tester, 'h1', store: s);
-    expect(find.byTooltip('Call'), findsNothing);
+    await tapAndSettle(tester, find.byTooltip('More options'));
+    expect(find.text('Call'), findsNothing);
+    await tester.tapAt(const Offset(20, 400));
+    await settle(tester);
     await tapAndSettle(tester, find.text('UNBLOCK USER'));
     expect(s.blocked, isEmpty);
     expect(find.byType(TextField), findsOneWidget);
@@ -440,6 +442,49 @@ void main() {
     await menuFor(tester, 'That is gorgeous');
     await tapAndSettle(tester, find.text('Customize'));
     await snapshot('chat_editor');
+  });
+
+  // The layout of the Telegram reference screenshots (360x800 dp with the
+  // system bars' insets), filled with made-up data.
+  for (final b in Brightness.values) {
+    testWidgets('golden reference layout ${b.name}', (tester) async {
+      final s = AppStore(clock: () => DateTime(2026, 12, 23, 11, 2), simulate: false)
+        ..signedIn = true;
+      s.clearHistory('h1');
+      s.contact('c1')!
+        ..name = 'Jordan Reed'
+        ..presence = Presence.withinMonth;
+      s.chat('h1')!
+        ..title = '+1 555 0142019'
+        ..muted = true
+        ..addContactBar = true;
+      s.setToggle('sim.hideControls.h1', true);
+      s.send('h1', 'Hello  🙂', senderId: 'c1', time: DateTime(2026, 10, 29, 12, 20)).edited = true;
+      s.send('h1', 'Yes?', time: DateTime(2026, 10, 29, 13, 28), status: MessageStatus.sent);
+      s
+          .send('h1', '',
+              type: MessageType.photo,
+              senderId: 'c1',
+              seed: 5,
+              fileSize: 116634,
+              time: DateTime(2026, 10, 29, 13, 28))
+          .notDownloaded = true;
+      s.chat('h1')!
+        ..unread = 0
+        ..messages[1].status = MessageStatus.sent;
+      await pumpScreen(tester, const ChatScreen(chatId: 'h1'), store: s, brightness: b);
+      tester.view.physicalSize = const Size(720, 1600);
+      tester.view.padding = const FakeViewPadding(top: 52, bottom: 96);
+      tester.view.viewPadding = const FakeViewPadding(top: 52, bottom: 96);
+      await settle(tester);
+      await snapshot('chat_reference_${b.name}');
+    });
+  }
+
+  testWidgets('golden date sheet', (tester) async {
+    await open(tester, 'h1');
+    await tapAndSettle(tester, find.byKey(const ValueKey('date-2026-6-14')));
+    await snapshot('chat_date_sheet');
   });
 
   testWidgets('golden stickers', (tester) async {
