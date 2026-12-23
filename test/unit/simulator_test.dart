@@ -79,6 +79,22 @@ void main() {
     expect(make(prefs).chat('h2')!.messages.last.status, MessageStatus.sending);
   });
 
+  test('dates move by calendar day, stay ordered and survive a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final s = make(prefs);
+    final chat = s.createPerson('Zed');
+    s.send(chat.id, 'a', time: DateTime(2026, 3, 1, 23, 50));
+    s.send(chat.id, 'b', time: DateTime(2026, 3, 2, 0, 10));
+    s.moveDay(chat.id, DateTime(2026, 3, 2), DateTime(2025, 1, 5));
+    expect(chat.messages.map((m) => m.text), ['b', 'a']);
+    expect(chat.messages.first.time, DateTime(2025, 1, 5, 0, 10));
+    s.shiftChat(chat.id, 40);
+    final restored = make(prefs).chat(chat.id)!;
+    expect(restored.messages.map((m) => m.time),
+        [DateTime(2025, 2, 14, 0, 10), DateTime(2026, 4, 10, 23, 50)]);
+  });
+
   test('deleting a person removes their chat and membership', () {
     final s = make()..deleteContact('c2');
     expect(s.chat('h2'), isNull);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -286,6 +287,32 @@ class AppStore extends ChangeNotifier {
       c.messages.remove(m);
       _insert(c, m);
     }
+    _changed();
+  }
+
+  /// Moves every message dated [from] to the date [to], keeping times of day.
+  void moveDay(String chatId, DateTime from, DateTime to) {
+    final c = chat(chatId)!;
+    final days = daysBetween(from, to);
+    for (final m in c.messages) {
+      if (daysBetween(from, m.time) == 0) m.time = addDays(m.time, days);
+    }
+    _resort(c);
+  }
+
+  /// Moves a whole conversation by a number of calendar days.
+  void shiftChat(String chatId, int days) {
+    final c = chat(chatId)!;
+    for (final m in c.messages) {
+      m.time = addDays(m.time, days);
+    }
+    if (c.timeCursor != null) c.timeCursor = addDays(c.timeCursor!, days);
+    _resort(c);
+  }
+
+  /// Orders by time; messages with equal times keep their order.
+  void _resort(Chat c) {
+    mergeSort<Message>(c.messages, compare: (a, b) => a.time.compareTo(b.time));
     _changed();
   }
 

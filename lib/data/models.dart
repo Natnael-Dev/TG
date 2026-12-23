@@ -352,3 +352,11 @@ class CallRecord {
         duration: j['duration'] ?? 0,
       );
 }
+
+/// Whole calendar days from [a] to [b], unaffected by clock changes.
+int daysBetween(DateTime a, DateTime b) =>
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+
+/// The same time of day, [days] calendar days later.
+DateTime addDays(DateTime t, int days) => DateTime(
+    t.year, t.month, t.day + days, t.hour, t.minute, t.second, t.millisecond, t.microsecond);
