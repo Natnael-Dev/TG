@@ -249,7 +249,7 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => DarkSystemBars(child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
           backgroundColor: Colors.black,
@@ -300,7 +300,7 @@ class _VideoScreenState extends State<VideoScreen> {
                       );
                     },
                   ),
-      );
+      ));
 }
 
 String sizeLabel(int bytes) {

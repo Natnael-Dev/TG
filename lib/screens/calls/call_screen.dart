@@ -106,7 +106,8 @@ class _CallScreenState extends State<CallScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _end();
       },
-      child: Scaffold(
+      child: DarkSystemBars(
+        child: Scaffold(
         body: AnimatedContainer(
           duration: const Duration(milliseconds: 600),
           width: double.infinity,
@@ -222,7 +223,7 @@ class _CallScreenState extends State<CallScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

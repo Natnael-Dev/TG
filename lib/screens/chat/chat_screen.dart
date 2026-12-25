@@ -46,6 +46,11 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Height of the floating header, which the history scrolls under.
   final _headerSpace = ValueNotifier<double>(0);
   final Set<String> _selected = {};
+
+  /// Day of the topmost message, floating under the header while scrolling.
+  final _floatingDay = ValueNotifier<DateTime?>(null);
+  final _floatingShown = ValueNotifier<bool>(false);
+  Timer? _floatingTimer;
   late final AppLifecycleListener _lifecycle;
 
   late AppStore _store;
@@ -118,6 +123,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _scroll.dispose();
     _search.dispose();
     _headerSpace.dispose();
+    _floatingTimer?.cancel();
+    _floatingDay.dispose();
+    _floatingShown.dispose();
     super.dispose();
   }
 
@@ -130,6 +138,62 @@ class _ChatScreenState extends State<ChatScreen> {
       });
     }
   }
+
+  /// Shows the day being read at the top of the history, as Telegram does while
+  /// it moves, unless that day's own date is already there.
+  bool _onHistoryScroll(ScrollNotification n) {
+    if (n is ScrollUpdateNotification) {
+      final c = _store.chat(_id);
+      final area = n.context?.findRenderObject();
+      if (c == null || area is! RenderBox || !area.attached) return false;
+      final line = area.localToGlobal(Offset(0, _headerSpace.value)).dy;
+      Message? top;
+      var y = 0.0;
+      for (final m in (_replay?.take(_shown) ?? c.messages)) {
+        final box = _keys[m.id]?.currentContext?.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+        y = box.localToGlobal(Offset.zero).dy;
+        if (y + box.size.height <= line) continue;
+        top = m;
+        break;
+      }
+      final i = top == null ? -1 : c.messages.indexOf(top);
+      final startsDay =
+          i == 0 || (i > 0 && !DateUtils.isSameDay(c.messages[i - 1].time, c.messages[i].time));
+      _floatingDay.value = top == null ? null : DateUtils.dateOnly(top.time);
+      _floatingShown.value = top != null && !(startsDay && y > line - 14);
+      _floatingTimer?.cancel();
+    } else if (n is ScrollEndNotification) {
+      _floatingTimer?.cancel();
+      _floatingTimer = Timer(const Duration(milliseconds: 1000), () => _floatingShown.value = false);
+    }
+    return false;
+  }
+
+  Widget _floatingDate() => Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_floatingDay, _floatingShown, _headerSpace]),
+              builder: (context, _) => Padding(
+                padding: EdgeInsets.only(top: _headerSpace.value + 6),
+                child: AnimatedOpacity(
+                  opacity: _floatingShown.value ? 1 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: Center(
+                    child: _floatingDay.value == null || !_floatingShown.value
+                        ? null
+                        : _pillBody(separatorLabel(_floatingDay.value!, _store.clock())),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 
   void _toBottom() {
     if (!_scroll.hasClients) return;
@@ -250,6 +314,17 @@ class _ChatScreenState extends State<ChatScreen> {
     _store.saveChat(c);
   }
 
+  /// Asks who writes next; the row above the composer is usually hidden.
+  Future<void> _chooseSide() async {
+    final c = _store.chat(_id)!;
+    HapticFeedback.mediumImpact();
+    final picked = await pickSide(context, c, current: sideOf(_store, c));
+    if (picked == null || !mounted) return;
+    _switchSide(picked.isEmpty ? null : picked);
+    final name = picked.isEmpty ? 'yourself' : _store.contact(picked)?.name ?? c.title;
+    chatToast(context, Icons.edit_outlined, 'Writing as $name');
+  }
+
   Future<void> _setTime() async {
     final c = _store.chat(_id)!;
     final picked = await pickDateTime(context, c.timeCursor ?? _store.clock());
@@ -349,8 +424,8 @@ class _ChatScreenState extends State<ChatScreen> {
         final latest = c.messages.lastWhere((m) => daysBetween(day, m.time) == 0).time;
         c.timeCursor = latest.add(const Duration(minutes: 1));
         _store.saveChat(c);
-        // The time shows in the simulator row.
-        _store.setToggle(controlsHiddenKey(_id), false);
+        chatToast(context, Icons.schedule,
+            'New messages start at ${whenLabel(c.timeCursor!, _store.clock())}');
     }
   }
 
@@ -723,12 +798,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   icon: const Icon(Icons.more_vert, size: 24),
                   onSelected: (v) => _overflow(v, c),
                   itemBuilder: (_) => [
-                    if (_store.toggle(controlsHiddenKey(c.id), fallback: false))
-                      _menuItem('show', Icons.visibility_outlined, 'Show simulator controls'),
                     if (c.kind != ChatKind.saved)
                       _menuItem('edit', Icons.manage_accounts_outlined, 'Edit name, photo & status'),
                     if (c.kind == ChatKind.private && c.contactId != null && !blocked)
                       _menuItem('call', Icons.call_outlined, 'Call'),
+                    if (hasSides(_store, c) && canPost(c) && !blocked)
+                      _menuItem('side', Icons.swap_horiz, 'Write as…'),
                     _menuItem('sim', Icons.theater_comedy_outlined, 'Simulator'),
                     if (c.kind != ChatKind.saved)
                       _menuItem(
@@ -802,7 +877,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                  fontSize: 17,
+                                  fontSize: 17.5,
                                   height: 1.2,
                                   fontWeight: FontWeight.w500,
                                   color: c.secret ? secretColor : context.tg.actionBarText)),
@@ -817,15 +892,23 @@ class _ChatScreenState extends State<ChatScreen> {
                         ],
                       ]),
                       if (subtitle.isNotEmpty)
-                        Text(subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 13,
-                                height: 1.25,
-                                color: highlighted
-                                    ? context.tg.accent
-                                    : context.tg.actionBarSubtitle)),
+                        Row(children: [
+                          if (subtitle.endsWith('…')) ...[
+                            const TypingDots(),
+                            const SizedBox(width: 4),
+                          ],
+                          Flexible(
+                            child: Text(subtitle.replaceFirst(RegExp(r'…$'), ''),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 13.5,
+                                    height: 1.25,
+                                    color: highlighted
+                                        ? context.tg.accent
+                                        : context.tg.actionBarSubtitle)),
+                          ),
+                        ]),
                     ]),
               ),
             ),
@@ -890,8 +973,8 @@ class _ChatScreenState extends State<ChatScreen> {
     switch (value) {
       case 'sim':
         await _simulator();
-      case 'show':
-        _store.setToggle(controlsHiddenKey(_id), false);
+      case 'side':
+        await _chooseSide();
       case 'edit':
         _editProfile(c);
       case 'call':
@@ -1351,13 +1434,13 @@ class _ChatScreenState extends State<ChatScreen> {
       return _bottomButton('START', () => _sendOther(MessageType.text, text: '/start'));
     }
     final target = c.messages.where((m) => m.id == (_editing ?? _replyTo)).firstOrNull;
-    final hidden = _store.toggle(controlsHiddenKey(c.id), fallback: false);
+    final controls = _store.toggle(controlsShownKey(c.id), fallback: false);
     return Composer(
-      above: hidden
-          ? null
-          : SimBar(chat: c, onSide: _switchSide, onTime: _setTime, onResetTime: _resetTime),
+      above: controls
+          ? SimBar(chat: c, onSide: _switchSide, onTime: _setTime, onResetTime: _resetTime)
+          : null,
       onSticker: (i) => _sendOther(MessageType.sticker, text: stickers[i].$1, seed: i),
-      onLongSend: hidden ? () => _store.setToggle(controlsHiddenKey(_id), false) : null,
+      onLongSend: hasSides(_store, c) && _editing == null ? _chooseSide : null,
       controller: _input,
       focusNode: _focus,
       editing: _editing != null,
@@ -1402,9 +1485,6 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _selected.retainAll(c.messages.map((m) => m.id));
     final messages = _replay?.sublist(0, _shown) ?? c.messages;
-    final typing = _replay != null
-        ? _replayKind == ActivityKind.typing
-        : _store.activities[c.id]?.kind == ActivityKind.typing;
 
     final plain = _selected.isEmpty && !_searching;
     final pinned = _pinnedBar(c, messages);
@@ -1422,13 +1502,15 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       },
       child: EmojiText(
-        child: Scaffold(
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: navigationBarStyle(wallpaperEdge(context, c.wallpaper), dark: isDark(context)),
+          child: Scaffold(
           body: Stack(children: [
             Positioned.fill(child: Wallpaper(color: c.wallpaper)),
             Column(children: [
               Expanded(
                 child: Stack(children: [
-                  if (messages.isEmpty && !typing && _replay == null)
+                  if (messages.isEmpty && _replay == null)
                     _empty(c)
                   else
                     LayoutBuilder(
@@ -1436,22 +1518,24 @@ class _ChatScreenState extends State<ChatScreen> {
                         alignment: Alignment.topCenter,
                         child: ValueListenableBuilder<double>(
                           valueListenable: _headerSpace,
-                          builder: (context, space, _) => ListView.builder(
+                          builder: (context, space, _) => NotificationListener<ScrollNotification>(
+                            onNotification: _onHistoryScroll,
+                            child: ListView.builder(
                             controller: _scroll,
                             reverse: true,
                             // A short history sits at the bottom, above the composer.
                             padding: EdgeInsets.only(top: space + 2, bottom: 2),
-                            itemCount: messages.length + (typing ? 1 : 0),
+                            itemCount: messages.length,
                             itemBuilder: (_, i) {
-                              if (typing && i == 0) return const TypingBubble();
-                              final index = messages.length - 1 - i + (typing ? 1 : 0);
+                              final index = messages.length - 1 - i;
                               final row = _row(c, messages, index, box.maxWidth);
                               return _replay == null ? row : IgnorePointer(child: row);
                             },
-                          ),
+                          )),
                         ),
                       ),
                     ),
+                  if (messages.isNotEmpty) _floatingDate(),
                   if (_replay != null)
                     Positioned.fill(
                       child: GestureDetector(
@@ -1465,8 +1549,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       right: 8,
                       bottom: 6,
                       child: Badge(
+                        alignment: Alignment.topCenter,
+                        offset: const Offset(0, -4),
                         isLabelVisible: _newBelow > 0,
-                        backgroundColor: context.tg.accent,
+                        backgroundColor: context.tg.button,
                         label: Text('$_newBelow'),
                         child: FloatingActionButton.small(
                           heroTag: null,
@@ -1497,7 +1583,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               _bottom(c),
             ]),
-          ]),
+          ])),
         ),
       ),
     );

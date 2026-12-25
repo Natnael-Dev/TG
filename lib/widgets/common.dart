@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/media.dart';
 import '../data/store.dart';
@@ -80,6 +81,16 @@ class Avatar extends StatelessWidget {
       ),
     ]);
   }
+}
+
+/// Black system bars with light icons, for full-screen media and calls.
+class DarkSystemBars extends StatelessWidget {
+  const DarkSystemBars({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: child);
 }
 
 /// Blue section title used on settings-style screens.

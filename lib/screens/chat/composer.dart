@@ -309,7 +309,7 @@ class _ComposerState extends State<Composer> {
             child: Container(
               width: 36,
               height: 36,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: context.tg.unread),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: context.tg.button),
               child: Icon(icon, color: Colors.white, size: 21),
             ),
           ),

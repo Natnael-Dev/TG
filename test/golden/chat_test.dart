@@ -425,6 +425,7 @@ void main() {
         ..asSenderId = 'c1'
         ..timeCursor = DateTime(2026, 6, 10, 9, 5);
       s.setActivity('h1', ActivityKind.recordingVoice, senderId: 'c1');
+      s.setToggle('sim.showControls.h1', true);
       await open(tester, 'h1', store: s, brightness: b);
       await snapshot('chat_sim_${b.name}');
     });
@@ -458,7 +459,6 @@ void main() {
         ..title = '+1 555 0142019'
         ..muted = true
         ..addContactBar = true;
-      s.setToggle('sim.hideControls.h1', true);
       s.send('h1', 'Hello  🙂', senderId: 'c1', time: DateTime(2026, 10, 29, 12, 20)).edited = true;
       s.send('h1', 'Yes?', time: DateTime(2026, 10, 29, 13, 28), status: MessageStatus.sent);
       s

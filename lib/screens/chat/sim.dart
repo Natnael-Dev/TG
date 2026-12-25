@@ -19,7 +19,9 @@ String? sideOf(AppStore store, Chat c) => hasSides(store, c)
     ? store.othersIn(c).where((p) => p.id == c.asSenderId).firstOrNull?.id
     : null;
 
-String controlsHiddenKey(String chatId) => 'sim.hideControls.$chatId';
+/// Set while a chat shows the simulator row above its composer. Off by default,
+/// so that a chat looks like the real thing.
+String controlsShownKey(String chatId) => 'sim.showControls.$chatId';
 
 String whenLabel(DateTime t, DateTime now) => '${dayLabel(t, now)}, ${clockTime(t)}';
 
@@ -45,6 +47,7 @@ Future<String?> pickSide(BuildContext context, Chat c, {String? current}) {
       const SectionHeader('Send messages as'),
       for (final p in [store.me, ...store.othersIn(c)])
         ListTile(
+          key: ValueKey('as-${p.id}'),
           leading: Avatar(id: p.id, name: p.name, size: 40),
           title: Text(p.id == store.me.id ? '${p.name} (you)' : p.name),
           trailing: (current ?? store.me.id) == p.id ? const Icon(Icons.check) : null,
@@ -217,7 +220,7 @@ class _SimSheetState extends State<_SimSheet> {
         ? _actor
         : (sideOf(store, c) ?? others.firstOrNull?.id);
     final activity = store.activities[c.id]?.kind;
-    final hidden = store.toggle(controlsHiddenKey(c.id), fallback: false);
+    final shown = store.toggle(controlsShownKey(c.id), fallback: false);
     void save(VoidCallback change) {
       change();
       store.saveChat(c);
@@ -244,6 +247,12 @@ class _SimSheetState extends State<_SimSheet> {
         icon: Icons.schedule,
         title: 'Set time for new messages',
         subtitle: c.timeCursor == null ? 'Now' : whenLabel(c.timeCursor!, store.clock()),
+        trailing: c.timeCursor == null
+            ? null
+            : IconButton(
+                tooltip: 'Use current time',
+                icon: Icon(Icons.close, size: 20, color: context.tg.secondaryText),
+                onPressed: () => save(() => c.timeCursor = null)),
         onTap: () => _done(SimAction.time),
       ),
       SettingsRow(
@@ -305,10 +314,10 @@ class _SimSheetState extends State<_SimSheet> {
       ],
       const SectionHeader('Appearance'),
       SwitchRow(
-        title: 'Hide simulator controls',
-        subtitle: 'For clean screenshots. Long-press Send or use the chat menu to show them.',
-        value: hidden,
-        onChanged: (v) => store.setToggle(controlsHiddenKey(c.id), v),
+        title: 'Show simulator controls',
+        subtitle: 'Who writes next, above the message box. Holding Send also changes it.',
+        value: shown,
+        onChanged: (v) => store.setToggle(controlsShownKey(c.id), v),
       ),
       if (c.kind == ChatKind.private && c.contactId != null)
         SwitchRow(

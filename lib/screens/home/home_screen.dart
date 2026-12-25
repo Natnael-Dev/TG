@@ -93,6 +93,28 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+          // The list fades out behind the bar.
+          if (!keyboard)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: mq.padding.bottom + 60,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        context.tg.background.withValues(alpha: 0),
+                        context.tg.background.withValues(alpha: 0.95),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (!keyboard)
             Positioned(
               left: _barSide,

@@ -245,11 +245,29 @@ void main() {
     expect(find.text('No calls yet'), findsOneWidget);
   });
 
+  testWidgets('search and stories scroll away, folders stay, compose hides', (t) async {
+    final store = testStore();
+    for (var i = 0; i < 12; i++) {
+      store.duplicateChat('h1');
+    }
+    await pumpScreen(t, const HomeScreen(), store: store);
+    double compose() => t.getCenter(find.byTooltip('New message')).dy;
+    final shown = compose();
+    await t.drag(find.text('Alice Morgan').first, const Offset(0, -400));
+    await settle(t);
+    expect(find.byKey(const ValueKey('search-field')).hitTestable(), findsNothing);
+    expect(find.byKey(const ValueKey('folder-all')).hitTestable(), findsOneWidget);
+    expect(compose(), greaterThan(shown + 80));
+    await t.dragFrom(const Offset(195, 400), const Offset(0, 120));
+    await settle(t);
+    expect(compose(), shown);
+  });
+
   testWidgets('the top bar is titled by the folder and offers lock, folders and calls', (t) async {
     final store = testStore();
     await pumpScreen(t, const HomeScreen(), store: store);
     Text title() => t.widget<Text>(find.byKey(const ValueKey('home-title')));
-    expect(title().data, 'TG');
+    expect(title().data, 'Telegram');
     await t.tap(find.byKey(const ValueKey('folder-groups')));
     await settle(t);
     expect(title().data, 'Groups');

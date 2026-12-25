@@ -32,6 +32,44 @@ class BubbleActions {
   final void Function(Message, int) vote;
 }
 
+/// Symbols below U+1F000 that show as emoji without a variation selector.
+const _oldEmoji = '⌚⌛⏩⏪⏫⏬⏰⏳◽◾☔☕♈♉♊♋♌♍♎♏♐♑♒♓♿⚓⚡⚪⚫⚽⚾⛄⛅⛎⛔⛪⛲⛳⛵⛺⛽'
+    '✅✊✋✨❌❎❓❔❕❗➕➖➗➰➿⬛⬜⭐⭕';
+
+bool _isEmoji(String character) {
+  final first = character.runes.first;
+  return first >= 0x1F000 && first < 0x20000 ||
+      first > 0x2000 && character.contains('\uFE0F') ||
+      _oldEmoji.contains(character);
+}
+
+/// How many emoji [text] is made of, if it is nothing else and at most three.
+int loneEmoji(String text) {
+  final parts = text.trim().characters;
+  final n = parts.length;
+  return n >= 1 && n <= 3 && parts.every(_isEmoji) ? n : 0;
+}
+
+final _links = RegExp(
+    r'https?://\S+|www\.\S+|(?<![\w@./])[@#][A-Za-z_]\w{2,}|'
+    r'(?<![\w@.])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|me|dev|app)\b(?:/\S*)?',
+    caseSensitive: false);
+
+/// [text] with addresses, @names and #tags in the [link] style.
+List<InlineSpan> linkSpans(String text, TextStyle link) {
+  final spans = <InlineSpan>[];
+  var at = 0;
+  for (final m in _links.allMatches(text)) {
+    // Punctuation that ends the sentence is not part of the address.
+    final hit = m[0]!.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
+    if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
+    spans.add(TextSpan(text: hit, style: link));
+    at = m.start + hit.length;
+  }
+  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+  return spans;
+}
+
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
@@ -124,8 +162,9 @@ class MessageBubble extends StatelessWidget {
             outgoing: out,
             onTap: () => actions.react(m, r.key)),
     ];
-    // Stickers float on the wallpaper without a bubble.
-    if (m.type == MessageType.sticker) {
+    // Stickers, and up to three emoji alone, float on the wallpaper.
+    final emoji = m.type == MessageType.text ? loneEmoji(m.text) : 0;
+    if (m.type == MessageType.sticker || emoji > 0) {
       return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -145,7 +184,12 @@ class MessageBubble extends StatelessWidget {
                   ),
                 ),
               ),
-            StickerArt(m.seed),
+            if (emoji > 0)
+              Text(m.text.trim(),
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(fontSize: const [84.0, 58.0, 46.0][emoji - 1], height: 1.2))
+            else
+              StickerArt(m.seed),
             if (hasReactions)
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
@@ -160,7 +204,7 @@ class MessageBubble extends StatelessWidget {
     final body = <Widget>[...header];
     switch (m.type) {
       case MessageType.photo || MessageType.location || MessageType.video:
-        final width = maxWidth.clamp(0, mediaWidth).toDouble();
+        var width = maxWidth.clamp(0, mediaWidth).toDouble();
         final missing = m.notDownloaded && m.type != MessageType.location;
         final aspect = switch (m.type) {
           _ when missing => 1.0,
@@ -180,9 +224,25 @@ class MessageBubble extends StatelessWidget {
               onDownload: () => actions.download(m),
               child: content);
         }
+        final height = (width / aspect).clamp(120, 330).toDouble();
+        // A tall picture keeps its shape instead of losing its top and bottom.
+        if (_bareMedia && width / aspect > height) width = (height * aspect).clamp(150, width);
+        // Rounded like the bubble around it, less the frame.
+        const round = Radius.circular(BubblePainter.radius - 2),
+            joined = Radius.circular(BubblePainter.joinedRadius - 2);
+        final top = header.isEmpty ? round : joined;
+        final nearTop = joinedAbove || header.isNotEmpty ? joined : round;
+        final bottom = _bareMedia ? round : joined;
+        final nearBottom = _bareMedia && lastInGroup ? round : joined;
+        final corners = BorderRadius.only(
+          topLeft: out ? top : nearTop,
+          topRight: out ? nearTop : top,
+          bottomLeft: out ? bottom : nearBottom,
+          bottomRight: out ? nearBottom : bottom,
+        );
         Widget media = SizedBox(
           width: width,
-          height: (width / aspect).clamp(120, 330),
+          height: height,
           child: GestureDetector(
             key: ValueKey('media-${m.id}'),
             onTap: missing
@@ -192,7 +252,7 @@ class MessageBubble extends StatelessWidget {
                     MessageType.video => () => actions.openVideo(m),
                     _ => () => toast(context, 'Simulated location: no map service is connected'),
                   },
-            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: content),
+            child: ClipRRect(borderRadius: corners, child: content),
           ),
         );
         if (_bareMedia) {
@@ -205,7 +265,15 @@ class MessageBubble extends StatelessWidget {
         if (m.text.isNotEmpty) {
           body.add(pad(Padding(
             padding: const EdgeInsets.only(top: 5),
-            child: _FlowText(m.text, size: size, color: textColor, meta: hasReactions ? null : meta),
+            // As wide as the picture, so that the time sits at its right edge.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: width - 18),
+              child: _FlowText(m.text,
+                  size: size,
+                  color: textColor,
+                  link: out ? context.tg.linkOut : context.tg.linkIn,
+                  meta: hasReactions ? null : meta),
+            ),
           )));
         } else if (!_bareMedia && !hasReactions) {
           body.add(metaRow());
@@ -216,11 +284,14 @@ class MessageBubble extends StatelessWidget {
             accent: accent,
             textColor: textColor,
             size: size,
+            meta: hasReactions ? null : meta,
             onDownload: () => actions.download(m))));
-        if (!hasReactions) body.add(metaRow());
       case MessageType.voice:
-        body.add(pad(_VoiceRow(key: ValueKey('voice-${m.id}'), message: m, accent: accent)));
-        if (!hasReactions) body.add(metaRow());
+        body.add(pad(_VoiceRow(
+            key: ValueKey('voice-${m.id}'),
+            message: m,
+            accent: accent,
+            meta: hasReactions ? null : meta)));
       case MessageType.contact:
         body.add(pad(_ContactRow(
             message: m, accent: accent, textColor: textColor, onTap: () => actions.openContact(m))));
@@ -242,7 +313,11 @@ class MessageBubble extends StatelessWidget {
         }
         if (!hasReactions) body.add(metaRow());
       case MessageType.text || MessageType.service || MessageType.sticker:
-        body.add(pad(_FlowText(m.text, size: size, color: textColor, meta: hasReactions ? null : meta)));
+        body.add(pad(_FlowText(m.text,
+            size: size,
+            color: textColor,
+            link: out ? context.tg.linkOut : context.tg.linkIn,
+            meta: hasReactions ? null : meta)));
     }
 
     if (hasReactions) {
@@ -262,7 +337,7 @@ class MessageBubble extends StatelessWidget {
     }
 
     final padding = _bareMedia
-        ? const EdgeInsets.all(2)
+        ? const EdgeInsets.symmetric(vertical: 2)
         : EdgeInsets.fromLTRB(0, _isMedia && header.isEmpty ? 2 : 5, 0, 5);
     final column = Column(
         mainAxisSize: MainAxisSize.min,
@@ -274,6 +349,7 @@ class MessageBubble extends StatelessWidget {
         color: out ? context.tg.bubbleOut : context.tg.bubbleIn,
         outgoing: out,
         joinedAbove: joinedAbove,
+        joinedBelow: !lastInGroup,
         tail: lastInGroup && !_bareMedia,
       ),
       child: Padding(
@@ -281,7 +357,7 @@ class MessageBubble extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(
               // Captions wrap to the media width.
-              maxWidth: _isMedia ? maxWidth.clamp(0, mediaWidth) + (_bareMedia ? 0 : 4) : maxWidth,
+              maxWidth: _isMedia ? maxWidth.clamp(0, mediaWidth) + 4 : maxWidth,
               minWidth: 60),
           child: IntrinsicWidth(child: column),
         ),
@@ -333,7 +409,7 @@ class _Meta extends StatelessWidget {
     final color = overMedia
         ? Colors.white
         : (m.outgoing ? context.tg.bubbleOutTime : context.tg.bubbleInTime);
-    final ticks = overMedia ? Colors.white : (m.outgoing ? context.tg.check : color);
+    final ticks = overMedia ? Colors.white : (m.outgoing ? context.tg.bubbleCheck : color);
     final style = TextStyle(fontSize: 12, color: color, height: 1.2);
     final row = Row(mainAxisSize: MainAxisSize.min, children: [
       if (m.pinned) ...[Icon(Icons.push_pin, size: 12, color: color), const SizedBox(width: 2)],
@@ -384,19 +460,21 @@ class _Meta extends StatelessWidget {
 
 /// Text whose last line leaves room for the time in the bottom-right corner.
 class _FlowText extends StatelessWidget {
-  const _FlowText(this.text, {required this.size, required this.color, this.meta});
+  const _FlowText(this.text,
+      {required this.size, required this.color, required this.link, this.meta});
   final String text;
   final double size;
-  final Color color;
+  final Color color, link;
   final _Meta? meta;
 
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(fontSize: size, color: color, height: 1.25);
-    if (meta == null) return Text(text, style: style);
+    final content = linkSpans(text, TextStyle(color: link));
+    if (meta == null) return Text.rich(TextSpan(style: style, children: content));
     return Stack(children: [
       Text.rich(TextSpan(style: style, children: [
-        TextSpan(text: text),
+        ...content,
         WidgetSpan(child: SizedBox(width: _Meta.width(context, meta!.chat, meta!.message) + 6, height: 12)),
       ])),
       // Sits a little below the text's baseline.
@@ -448,6 +526,27 @@ class _Quote extends StatelessWidget {
       );
 }
 
+/// A details line with the message's time at its right end.
+class _LastLine extends StatelessWidget {
+  const _LastLine({required this.text, this.meta, this.minWidth = 0});
+  final Widget text;
+  final Widget? meta;
+  final double minWidth;
+
+  @override
+  Widget build(BuildContext context) => meta == null
+      ? text
+      // A second line when large text leaves no room beside it.
+      : ConstrainedBox(
+          constraints: BoxConstraints(minWidth: minWidth),
+          child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 12,
+              children: [text, meta!]),
+        );
+}
+
 Widget _disc(Color color, Widget child) => Container(
       width: 44,
       height: 44,
@@ -465,7 +564,9 @@ class _FileRow extends StatelessWidget {
       required this.accent,
       required this.textColor,
       required this.size,
+      this.meta,
       required this.onDownload});
+  final Widget? meta;
   final VoidCallback onDownload;
   final Message message;
   final Color accent, textColor;
@@ -489,7 +590,13 @@ class _FileRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style:
                         TextStyle(fontSize: size, color: textColor, fontWeight: FontWeight.w500)),
-                Text('$length · $ext', style: TextStyle(fontSize: 13, color: accent)),
+                _LastLine(
+                    text: Text('$length · $ext',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: accent)),
+                    meta: meta,
+                    minWidth: 176),
               ]),
             ),
           ]),
@@ -517,7 +624,10 @@ class _FileRow extends StatelessWidget {
 /// Voice or audio message. Plays the attached file; without one the waveform
 /// advances silently.
 class _VoiceRow extends StatefulWidget {
-  const _VoiceRow({super.key, required this.message, required this.accent});
+  const _VoiceRow({super.key, required this.message, required this.accent, this.meta});
+
+  /// Time and ticks, shown on the line of the length.
+  final Widget? meta;
   final Message message;
   final Color accent;
 
@@ -638,16 +748,20 @@ class _VoiceRowState extends State<_VoiceRow> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 15, color: widget.accent, fontWeight: FontWeight.w500)),
           CustomPaint(
-            size: const Size(128, 20),
+            size: Size(widget.meta == null ? 128 : 176, 20),
             painter: WaveformPainter(
                 m.seed, _progress, widget.accent, widget.accent.withValues(alpha: 0.35)),
           ),
           const SizedBox(height: 4),
-          Text(
-              track && m.fileSize > 0
-                  ? '${durationLabel(shown)} · ${sizeLabel(m.fileSize)}'
-                  : durationLabel(shown),
-              style: small),
+          _LastLine(
+              text: Text(
+                  track && m.fileSize > 0
+                      ? '${durationLabel(shown)} · ${sizeLabel(m.fileSize)}'
+                      : durationLabel(shown),
+                  maxLines: 1,
+                  style: small),
+              meta: widget.meta,
+              minWidth: 176),
         ]),
       ),
       if (_playing || _progress > 0)

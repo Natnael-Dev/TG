@@ -13,6 +13,8 @@ import 'package:tg/screens/chat/devices.dart';
 import 'package:tg/screens/chat/media_widgets.dart';
 import 'package:tg/screens/chat/message_editor.dart';
 import 'package:tg/screens/chat/painters.dart';
+import 'package:tg/screens/chat/message_bubble.dart';
+import 'package:tg/screens/chat/sim.dart';
 import 'package:tg/screens/chat/photo_viewer.dart';
 import 'package:tg/screens/chat/stickers.dart';
 import 'package:tg/theme/tg_theme.dart';
@@ -186,8 +188,10 @@ Future<void> tap(WidgetTester tester, Finder f) async {
   await settle(tester);
 }
 
-Future<AppStore> open(WidgetTester tester, String id, {AppStore? store}) async {
+Future<AppStore> open(WidgetTester tester, String id,
+    {AppStore? store, bool controls = false}) async {
   final s = store ?? testStore();
+  if (controls) s.setToggle('sim.showControls.$id', true);
   await pumpScreen(tester, ChatScreen(chatId: id), store: s);
   await settle(tester);
   return s;
@@ -240,7 +244,7 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   testWidgets('either side of a private chat is one tap away, and it persists', (tester) async {
-    final s = await open(tester, 'h1');
+    final s = await open(tester, 'h1', controls: true);
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel('Send as You'), findsOneWidget);
     expect(find.bySemanticsLabel('Send as Alice'), findsOneWidget);
@@ -261,17 +265,17 @@ void main() {
   });
 
   testWidgets('any member can speak in a group; channels have no control', (tester) async {
-    final s = await open(tester, 'g1');
+    final s = await open(tester, 'g1', controls: true);
     await tap(tester, find.byKey(const ValueKey('side-c3')));
     await say(tester, 'Clara here');
     expect(s.chat('g1')!.last!.senderId, 'c3');
     expect(find.text('24 members, 3 online'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    await open(tester, 'ch1', store: s);
+    await open(tester, 'ch1', store: s, controls: true);
     expect(find.byKey(const ValueKey('sim-side')), findsNothing);
     await tester.pumpWidget(const SizedBox());
-    await open(tester, 'saved', store: s);
+    await open(tester, 'saved', store: s, controls: true);
     expect(find.byKey(const ValueKey('sim-side')), findsNothing);
   });
 
@@ -345,25 +349,83 @@ void main() {
     expect(m.forwardedFrom, s.me.name);
   });
 
-  testWidgets('controls hide for screenshots and come back', (tester) async {
-    final s = await open(tester, 'h1');
+  testWidgets('the simulator row is off until asked for', (tester) async {
+    await open(tester, 'h1');
+    expect(find.byType(SimBar), findsNothing);
     await simulator(tester);
-    await inSheet(tester, find.text('Hide simulator controls'));
+    await inSheet(tester, find.text('Show simulator controls'));
     await tester.tapAt(const Offset(20, 40));
     await settle(tester);
-    expect(find.byKey(const ValueKey('sim-side')), findsNothing);
+    expect(find.byKey(const ValueKey('sim-side')), findsOneWidget);
+  });
 
-    await tester.enterText(find.byType(TextField), 'x');
+  testWidgets('holding Send, or the menu, chooses who writes', (tester) async {
+    final s = await open(tester, 'h1');
+    await tester.enterText(find.byType(TextField), 'from Alice');
     await tester.pump();
     await tester.longPress(find.byKey(const ValueKey('send')));
     await settle(tester);
-    expect(find.byKey(const ValueKey('sim-side')), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('as-c1')));
+    expect(find.text('Writing as Alice Morgan'), findsOneWidget);
+    // The typed text survives the choice and is sent as the new writer.
+    await tap(tester, find.byKey(const ValueKey('send')));
+    final m = s.chat('h1')!.last!;
+    expect((m.text, m.outgoing, m.senderId), ('from Alice', false, 'c1'));
 
-    s.setToggle('sim.hideControls.h1', true);
-    await settle(tester);
     await tap(tester, find.byTooltip('More options'));
-    await tap(tester, find.text('Show simulator controls'));
-    expect(find.byKey(const ValueKey('sim-side')), findsOneWidget);
+    await tap(tester, find.text('Write as…'));
+    await tap(tester, find.byKey(const ValueKey('as-me')));
+    await say(tester, 'mine');
+    expect(s.chat('h1')!.last!.outgoing, isTrue);
+    expect(find.byType(SimBar), findsNothing);
+  });
+
+  testWidgets('a chosen time can be cleared without the row', (tester) async {
+    final s = await open(tester, 'h1');
+    s.chat('h1')!.timeCursor = DateTime(2026, 6, 10, 9);
+    await simulator(tester);
+    await inSheet(tester, find.byTooltip('Use current time'));
+    expect(s.chat('h1')!.timeCursor, isNull);
+  });
+
+  testWidgets('the day floats under the header while scrolling', (tester) async {
+    final s = testStore();
+    for (var i = 0; i < 60; i++) {
+      s.send('h1', 'line $i', time: DateTime(2026, 6, 1, 9, i), status: MessageStatus.read);
+    }
+    await open(tester, 'h1', store: s);
+    expect(find.text('June 1'), findsNothing);
+    final g = await tester.startGesture(const Offset(195, 400));
+    for (var i = 0; i < 20; i++) {
+      await g.moveBy(const Offset(0, 60));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('June 1'), findsOneWidget);
+    await g.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(find.text('June 1'), findsNothing);
+  });
+
+  test('recognises lone emoji and links', () {
+    for (final (text, n) in [
+      ('👋', 1), ('❤️', 1), ('👨‍👩‍👧👍🏽', 2), ('🇩🇪🇪🇹⭐', 3), //
+      ('👍👍👍👍', 0), ('ok 👍', 0), ('12', 0), ('©', 0), ('→', 0), ('', 0),
+    ]) {
+      expect(loneEmoji(text), n, reason: text);
+    }
+    List<String> links(String text) => [
+          for (final span in linkSpans(text, const TextStyle(fontSize: 1)))
+            if (span.style != null) (span as TextSpan).text!
+        ];
+    expect(links('See https://a.org/b?c=1, or flutter.dev.'), ['https://a.org/b?c=1', 'flutter.dev']);
+    expect(links('@alice_m likes #hiking'), ['@alice_m', '#hiking']);
+    expect(links('mail a@b.com at 7.30 e.g. now'), isEmpty);
+    expect(
+        linkSpans('x www.a.b y', const TextStyle()).map((s) => (s as TextSpan).text).join(), 'x www.a.b y');
   });
 
   testWidgets('customize changes an incoming message completely', (tester) async {
@@ -438,7 +500,7 @@ void main() {
   });
 
   testWidgets('chosen time applies to new messages until reset', (tester) async {
-    final s = await open(tester, 'h1');
+    final s = await open(tester, 'h1', controls: true);
     await simulator(tester);
     await inSheet(tester, find.text('Set time for new messages'));
     await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('10')).first);
@@ -470,12 +532,11 @@ void main() {
     final s = await open(tester, 'h1');
     await simulator(tester);
     await inSheet(tester, find.widgetWithText(ChoiceChip, 'recording audio'));
-    expect(find.text('recording audio…'), findsOneWidget);
-    expect(find.byType(TypingBubble), findsNothing);
+    expect(find.text('recording audio'), findsOneWidget);
     await simulator(tester);
     await inSheet(tester, find.widgetWithText(ChoiceChip, 'typing'));
-    expect(find.text('typing…'), findsOneWidget);
-    expect(find.byType(TypingBubble), findsOneWidget);
+    expect(find.text('typing'), findsOneWidget);
+    expect(find.byType(TypingDots), findsOneWidget);
     await simulator(tester);
     await inSheet(tester, find.widgetWithText(ActionChip, 'Stop'));
     expect(s.activities, isEmpty);
@@ -492,7 +553,7 @@ void main() {
     await simulator(tester);
     await inSheet(tester, find.widgetWithText(ChoiceChip, 'Clara'));
     await inSheet(tester, find.widgetWithText(ChoiceChip, 'sending a photo'));
-    expect(find.text('Clara is sending a photo…'), findsOneWidget);
+    expect(find.text('Clara is sending a photo'), findsOneWidget);
   });
 
   testWidgets('auto-reply toggle and mark as read', (tester) async {
@@ -523,15 +584,15 @@ void main() {
 
   testWidgets('playback reveals messages without changing data', (tester) async {
     final s = testStore();
-    await open(tester, 'h1', store: s);
+    await open(tester, 'h1', store: s, controls: true);
     final before = jsonEncode(s.chat('h1')!.toJson());
     await simulator(tester);
     await inSheet(tester, find.text('Play conversation'));
     expect(find.byTooltip('Stop playback'), findsOneWidget);
     expect(find.textContaining('Are we still on', findRichText: true), findsNothing);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('typing…'), findsOneWidget);
-    expect(find.byType(TypingBubble), findsOneWidget);
+    expect(find.text('typing'), findsOneWidget);
+    expect(find.byType(TypingDots), findsOneWidget);
     // Skip to the next message, then the one after.
     await tester.tapAt(const Offset(195, 300));
     await settle(tester);
@@ -932,6 +993,7 @@ void main() {
     final c = s.chat('g1')!
       ..title = 'A group with a very long name indeed'
       ..timeCursor = DateTime(2025, 12, 28, 22, 5);
+    s.setToggle('sim.showControls.g1', true);
     s.togglePinMessage('g1', c.messages.last.id);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);

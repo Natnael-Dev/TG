@@ -23,9 +23,9 @@ These are test builds signed with a debug key. If the key ever changes, Android 
 
 | To | Do this |
 |---|---|
-| Switch who is writing | Tap a name in the row above the message box |
+| Switch who is writing | Hold **Send**, or chat menu, then **Write as…**. A row of names above the message box can be turned on under **Simulator** |
 | Change any message: text, sender, time, ticks, reactions | Long-press it, then **Customize** |
-| Set the time of new messages, add notices, show "typing" or "recording", auto-reply, replay the chat, hide the controls for screenshots | Chat menu, then **Simulator** |
+| Set the time of new messages, add notices, show "typing" or "recording", auto-reply, replay the chat | Chat menu, then **Simulator** |
 | Change names, pictures, bios, online or last seen | Open the profile and edit |
 | Create people, groups and channels | New Message, or the drawer |
 | Change dates | Tap a date pill (that day, or the whole chat) or a message's time |

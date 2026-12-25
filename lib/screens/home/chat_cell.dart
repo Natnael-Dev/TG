@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../data/store.dart';
 import '../../theme/tg_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/format.dart';
+import '../chat/media_widgets.dart' show MessagePhoto;
 
 /// Avatar for a chat row, with the special Saved Messages and bot glyphs.
 class ChatAvatar extends StatelessWidget {
@@ -52,7 +54,7 @@ class ChatCell extends StatelessWidget {
 
   Widget _preview(BuildContext context) {
     final c = context.tg;
-    final grey = TextStyle(fontSize: 15, color: c.secondaryText);
+    final grey = TextStyle(fontSize: 16, height: 1.3, color: c.listMessage);
     Widget line(InlineSpan span) =>
         Text.rich(span, maxLines: 1, overflow: TextOverflow.ellipsis, style: grey);
     final activity = context.store.activityLabel(chat.id);
@@ -73,9 +75,31 @@ class ChatCell extends StatelessWidget {
     final sender = chat.kind == ChatKind.group
         ? (m.outgoing ? 'You' : m.senderName?.split(' ').first)
         : null;
+    final photo = m.type == MessageType.photo &&
+        !m.notDownloaded &&
+        (m.media == null || Media.resolve(m.media) != null);
+    // What stands for an attachment is tinted; a caption or text is not.
+    final labelled = switch (m.type) {
+      MessageType.text => false,
+      MessageType.photo || MessageType.video => m.text.isEmpty,
+      _ => true,
+    };
     return line(TextSpan(children: [
-      if (sender != null) TextSpan(text: '$sender: ', style: TextStyle(color: c.accent)),
-      TextSpan(text: m.preview.replaceAll('\n', ' ')),
+      if (sender != null) TextSpan(text: '$sender: ', style: TextStyle(color: c.listSender)),
+      if (photo)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 5),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox.square(dimension: 18, child: MessagePhoto(m, cacheWidth: 72)),
+            ),
+          ),
+        ),
+      TextSpan(
+          text: (photo && m.text.isNotEmpty ? m.text : m.preview).replaceAll('\n', ' '),
+          style: labelled ? TextStyle(color: c.listAttachment) : null),
     ]));
   }
 
@@ -127,7 +151,8 @@ class ChatCell extends StatelessWidget {
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.fade,
-                            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
+                            style: TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.w500, color: c.listName)),
                       ),
                       if (context.store.contact(chat.contactId)?.premium ?? false)
                         Padding(
@@ -142,7 +167,7 @@ class ChatCell extends StatelessWidget {
                       if (chat.muted)
                         Padding(
                           padding: const EdgeInsets.only(left: 4),
-                          child: Icon(Icons.volume_off, size: 15, color: c.unreadMuted, semanticLabel: 'Muted'),
+                          child: Icon(Icons.volume_off, size: 16, color: c.muteIcon, semanticLabel: 'Muted'),
                         ),
                     ]),
                   ),
@@ -166,7 +191,7 @@ class ChatCell extends StatelessWidget {
                         style: TextStyle(fontSize: 12, color: c.secondaryText)),
                   ],
                 ]),
-                const SizedBox(height: 5),
+                const SizedBox(height: 3),
                 Row(children: [
                   Expanded(child: _preview(context)),
                   if (chat.unread > 0) ...[
@@ -174,7 +199,7 @@ class ChatCell extends StatelessWidget {
                     CountBadge(chat.unread, muted: chat.muted),
                   ] else if (chat.pinned) ...[
                     const SizedBox(width: 8),
-                    Icon(Icons.push_pin, size: 18, color: c.secondaryText, semanticLabel: 'Pinned'),
+                    Icon(Icons.push_pin, size: 18, color: c.pinnedIcon, semanticLabel: 'Pinned'),
                   ] else
                     const SizedBox(height: 21),
                 ]),

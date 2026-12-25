@@ -141,7 +141,7 @@ class _PhotoViewer extends StatelessWidget {
   final Message message;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => DarkSystemBars(child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
         body: Column(children: [
@@ -158,7 +158,7 @@ class _PhotoViewer extends StatelessWidget {
               ),
             ),
         ]),
-      );
+      ));
 }
 
 /// The attached image, or generated artwork for sample messages.

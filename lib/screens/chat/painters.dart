@@ -27,6 +27,13 @@ class Wallpaper extends StatelessWidget {
   }
 }
 
+/// The wallpaper's colour along the bottom of the screen.
+Color wallpaperEdge(BuildContext context, int? color) {
+  final chosen = color ?? context.store.wallpaper;
+  if (chosen != null) return Color(chosen);
+  return isDark(context) ? context.tg.chatBackground : const Color(0xFFB3CB98);
+}
+
 class _WallpaperPainter extends CustomPainter {
   _WallpaperPainter(this.dark, this.base, {required this.custom});
   final bool dark, custom;
@@ -256,13 +263,16 @@ class BubblePainter extends CustomPainter {
     required this.outgoing,
     required this.joinedAbove,
     required this.tail,
+    this.joinedBelow = false,
   });
   final Color color;
-  final bool outgoing, joinedAbove, tail;
+  final bool outgoing, joinedAbove, joinedBelow, tail;
+
+  static const radius = 17.0, joinedRadius = 6.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const big = Radius.circular(16), small = Radius.circular(6);
+    const big = Radius.circular(radius), small = Radius.circular(joinedRadius);
     // Drawn as an outgoing bubble (tail on the right), mirrored for incoming.
     canvas.save();
     if (!outgoing) {
@@ -275,7 +285,11 @@ class BubblePainter extends CustomPainter {
         topLeft: big,
         bottomLeft: big,
         topRight: joinedAbove ? small : big,
-        bottomRight: tail ? Radius.zero : small,
+        bottomRight: tail
+            ? Radius.zero
+            : joinedBelow
+                ? small
+                : big,
       ));
     if (tail) {
       final w = size.width, h = size.height;
@@ -300,6 +314,7 @@ class BubblePainter extends CustomPainter {
       old.color != color ||
       old.outgoing != outgoing ||
       old.joinedAbove != joinedAbove ||
+      old.joinedBelow != joinedBelow ||
       old.tail != tail;
 }
 
@@ -327,17 +342,17 @@ class WaveformPainter extends CustomPainter {
       old.seed != seed || old.progress != progress || old.active != active;
 }
 
-/// Incoming bubble with three bouncing dots, shown while the peer types.
-class TypingBubble extends StatefulWidget {
-  const TypingBubble({super.key});
+/// The three pulsing dots before "typing" in the header.
+class TypingDots extends StatefulWidget {
+  const TypingDots({super.key});
 
   @override
-  State<TypingBubble> createState() => _TypingBubbleState();
+  State<TypingDots> createState() => _TypingDotsState();
 }
 
-class _TypingBubbleState extends State<TypingBubble> with SingleTickerProviderStateMixin {
+class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateMixin {
   late final _anim =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))..repeat();
 
   @override
   void dispose() {
@@ -346,41 +361,26 @@ class _TypingBubbleState extends State<TypingBubble> with SingleTickerProviderSt
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        label: 'Typing',
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(9, 2, 9, 3),
-            child: CustomPaint(
-              painter: BubblePainter(
-                  color: context.tg.bubbleIn, outgoing: false, joinedAbove: false, tail: true),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                child: AnimatedBuilder(
-                  animation: _anim,
-                  builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
-                    for (var i = 0; i < 3; i++) _dot(context, (_anim.value - i * 0.18) % 1),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
+  Widget build(BuildContext context) =>
+      CustomPaint(size: const Size(17, 8), painter: _DotsPainter(_anim, context.tg.accent));
+}
 
-  Widget _dot(BuildContext context, double t) {
-    final lift = t < 0.5 ? sin(t * 2 * pi) : 0.0;
-    return Container(
-      width: 7,
-      height: 7,
-      margin: const EdgeInsets.symmetric(horizontal: 2),
-      transform: Matrix4.translationValues(0, -4 * lift, 0),
-      decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: context.tg.secondaryText.withValues(alpha: 0.5 + 0.5 * lift)),
-    );
+class _DotsPainter extends CustomPainter {
+  _DotsPainter(this.anim, this.color) : super(repaint: anim);
+  final Animation<double> anim;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var i = 0; i < 3; i++) {
+      final swell = sin(((anim.value - i * 0.18) % 1) * pi);
+      canvas.drawCircle(Offset(2.5 + i * 6, size.height / 2 + 1), 1.4 + 0.9 * swell,
+          Paint()..color = color.withValues(alpha: 0.5 + 0.5 * swell));
+    }
   }
+
+  @override
+  bool shouldRepaint(_DotsPainter old) => old.color != color;
 }
 
 /// The composer's sticker button: a face on a sheet with a turned-up corner.

@@ -60,8 +60,9 @@ class _PhotoViewerState extends State<PhotoViewer> {
       _pages = PageController(initialPage: _index);
     }
     final m = photos[_index.clamp(0, photos.length - 1)];
-    return EmojiText(
-      child: Scaffold(
+    return DarkSystemBars(
+      child: EmojiText(
+          child: Scaffold(
         backgroundColor: Colors.black.withValues(alpha: (1 - _drag.abs() / 400).clamp(0.3, 1)),
         body: Stack(children: [
           GestureDetector(
@@ -157,7 +158,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
             ),
           ],
         ]),
-      ),
+      )),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../data/models.dart';
 import '../../data/store.dart';
@@ -73,6 +74,20 @@ class _ChatListState extends State<_ChatList> {
   /// A folder made in Settings; overrides [_folder] while it exists.
   String? _custom;
   final Set<String> _selected = {};
+
+  /// The compose button leaves while the list scrolls down.
+  bool _composeHidden = false;
+
+  bool _onScroll(UserScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final hidden = switch (n.direction) {
+      ScrollDirection.reverse => true,
+      ScrollDirection.forward => false,
+      ScrollDirection.idle => _composeHidden && n.metrics.pixels > 0,
+    };
+    if (hidden != _composeHidden) setState(() => _composeHidden = hidden);
+    return false;
+  }
 
   void _toggle(String id) => setState(() => _selected.remove(id) || _selected.add(id));
 
@@ -231,7 +246,7 @@ class _ChatListState extends State<_ChatList> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     Widget action(String tooltip, IconData icon, VoidCallback onPressed) => SizedBox(
         width: 45, child: IconButton(tooltip: tooltip, icon: Icon(icon, size: 25), onPressed: onPressed));
-    final folder = _custom ?? (_folder == ChatFolder.all ? 'TG' : _folder.label);
+    final folder = _custom ?? (_folder == ChatFolder.all ? 'Telegram' : _folder.label);
     return AppBar(
       leadingWidth: 52,
       leading: IconButton(
@@ -292,7 +307,10 @@ class _ChatListState extends State<_ChatList> {
     final chats = context.store.chats.where((c) => !c.archived);
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: context.tg.divider, width: 0.5))),
+      // Opaque, because rows scroll beneath it.
+      decoration: BoxDecoration(
+          color: context.tg.background,
+          border: Border(bottom: BorderSide(color: context.tg.divider, width: 0.5))),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
@@ -324,6 +342,7 @@ class _ChatListState extends State<_ChatList> {
             key: ValueKey('folder-${f.name}'),
             borderRadius: BorderRadius.circular(18),
             onTap: () => setState(() {
+              _composeHidden = false;
               _folder = f;
               _custom = null;
               _selected.clear();
@@ -363,6 +382,7 @@ class _ChatListState extends State<_ChatList> {
           side: BorderSide.none,
           shape: const StadiumBorder(),
           onSelected: (_) => setState(() {
+            _composeHidden = false;
             _custom = name;
             _selected.clear();
           }),
@@ -380,7 +400,7 @@ class _ChatListState extends State<_ChatList> {
           padding: const EdgeInsets.fromLTRB(11, 9, 13, 9),
           child: CircleAvatar(
               radius: 26,
-              backgroundColor: c.unreadMuted,
+              backgroundColor: c.archive,
               child: const Icon(Icons.archive_rounded, color: Colors.white)),
         ),
         Expanded(
@@ -389,14 +409,22 @@ class _ChatListState extends State<_ChatList> {
             padding: const EdgeInsets.fromLTRB(0, 9, 14, 7),
             decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.divider, width: 0.5))),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Archived Chats', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 5),
+              Text('Archived Chats',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: c.listName)),
+              const SizedBox(height: 3),
               Row(children: [
                 Expanded(
-                  child: Text(archived.map((c) => c.title).join(', '),
+                  // Chats with something new stand out.
+                  child: Text.rich(
+                      TextSpan(children: [
+                        for (final (i, chat) in archived.indexed)
+                          TextSpan(
+                              text: i == 0 ? chat.title : ', ${chat.title}',
+                              style: chat.unread > 0 ? TextStyle(color: c.listName) : null),
+                      ]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15, color: c.secondaryText)),
+                      style: TextStyle(fontSize: 16, height: 1.3, color: c.listMessage)),
                 ),
                 if (unread > 0) CountBadge(unread, muted: true),
               ]),
@@ -484,31 +512,45 @@ class _ChatListState extends State<_ChatList> {
         appBar: chosen.isEmpty ? _mainBar() : _selectionBar(chosen),
         floatingActionButton: widget.archived || chosen.isNotEmpty
             ? null
-            : FloatingActionButton(
+            : AnimatedSlide(
+                offset: Offset(0, _composeHidden ? 2.5 : 0),
+                duration: const Duration(milliseconds: 380),
+                curve: const Cubic(0.23, 1, 0.32, 1),
+                child: FloatingActionButton(
                 heroTag: null,
                 tooltip: 'New message',
                 shape: const CircleBorder(),
-                backgroundColor: context.tg.accent,
+                backgroundColor: context.tg.button,
                 foregroundColor: Colors.white,
                 onPressed: () => push(context, const NewMessageScreen()),
                 child: const Icon(Icons.edit),
-              ),
-        body: Column(children: [
-          if (!widget.archived) ...[
-            _searchField(),
-            const StoriesRow(),
-            _folderTabs(),
-          ],
-          Expanded(
-            child: chats.isEmpty && header == 0
-                ? _empty()
-                : ListView.builder(
-                    controller: widget.controller,
+              )),
+        // Search and stories scroll away; the folders stay.
+        body: NotificationListener<UserScrollNotification>(
+          onNotification: _onScroll,
+          child: CustomScrollView(
+            controller: widget.controller,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              if (!widget.archived) ...[
+                SliverToBoxAdapter(child: _searchField()),
+                const SliverToBoxAdapter(child: StoriesRow()),
+                PinnedHeaderSliver(child: _folderTabs()),
+              ],
+              if (chats.isEmpty && header == 0)
+                SliverFillRemaining(hasScrollBody: false, child: _empty())
+              else
+                SliverSafeArea(
+                  top: false,
+                  sliver: SliverList.builder(
                     itemCount: chats.length + header,
-                    itemBuilder: (_, i) => i < header ? _archiveRow(archived) : _row(chats[i - header]),
+                    itemBuilder: (_, i) =>
+                        i < header ? _archiveRow(archived) : _row(chats[i - header]),
                   ),
+                ),
+            ],
           ),
-        ]),
+        ),
       ),
     );
   }

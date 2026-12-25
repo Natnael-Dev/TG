@@ -17,3 +17,6 @@
 | 13 | Automatic replies are off unless enabled per chat | The user writes both sides. |
 | 14 | Tabs are Chats, Contacts, Settings, Profile (replaces 7) | The owner's screenshots of real Telegram show this bar. Calls moved to the menus and Settings. |
 | 15 | Header, composer and tab bar follow the owner's Telegram screenshots; colours stay as they were | Keeps the app's identity. |
+| 16 | The chat list is titled "Telegram"; the installed app, its icon and its sign-in stay "TG" (amends 3) | The owner asked for the real title on that screen. The public download must not pass for the official app. |
+| 17 | The writer switcher is hidden by default (amends 11) | The owner wants chats to look like the real ones. Hold Send, or use the chat menu, to switch. |
+| 18 | No typing bubble in the history; activity shows in the header with moving dots | Telegram does it this way. |

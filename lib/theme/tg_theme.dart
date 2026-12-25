@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Telegram colour tokens. Values are tracked in DESIGN_SYSTEM.md.
 @immutable
@@ -27,6 +28,17 @@ class TgColors extends ThemeExtension<TgColors> {
     required this.bubbleInTime,
     required this.destructive,
     required this.tabInactive,
+    required this.button,
+    required this.listName,
+    required this.listMessage,
+    required this.listSender,
+    required this.listAttachment,
+    required this.pinnedIcon,
+    required this.muteIcon,
+    required this.archive,
+    required this.bubbleCheck,
+    required this.linkIn,
+    required this.linkOut,
   });
 
   final Color background, surface, sectionGap, actionBar, actionBarText;
@@ -34,6 +46,15 @@ class TgColors extends ThemeExtension<TgColors> {
   final Color unread, unreadMuted, check, online, chatBackground;
   final Color bubbleIn, bubbleOut, bubbleOutText, bubbleOutTime, bubbleInTime;
   final Color destructive, tabInactive;
+
+  /// Compose, send and microphone buttons.
+  final Color button;
+
+  // Chat list rows.
+  final Color listName, listMessage, listSender, listAttachment, pinnedIcon, muteIcon, archive;
+
+  /// Delivery ticks and links inside bubbles.
+  final Color bubbleCheck, linkIn, linkOut;
 
   static const light = TgColors(
     background: Color(0xFFFFFFFF),
@@ -58,6 +79,17 @@ class TgColors extends ThemeExtension<TgColors> {
     bubbleInTime: Color(0xFFA1AAB3),
     destructive: Color(0xFFDD4B39),
     tabInactive: Color(0xFF1A1D21),
+    button: Color(0xFF229AF0),
+    listName: Color(0xFF1A1D21),
+    listMessage: Color(0xFF75787A),
+    listSender: Color(0xFF1D80C2),
+    listAttachment: Color(0xFF1D80C2),
+    pinnedIcon: Color(0xFF919294),
+    muteIcon: Color(0xFFBDC1C4),
+    archive: Color(0xFF9FAAB3),
+    bubbleCheck: Color(0xFF1B9BE6),
+    linkIn: Color(0xFF0A79BD),
+    linkOut: Color(0xFF097BC3),
   );
 
   static const dark = TgColors(
@@ -83,6 +115,17 @@ class TgColors extends ThemeExtension<TgColors> {
     bubbleInTime: Color(0xFF8091A0),
     destructive: Color(0xFFEC6F6F),
     tabInactive: Color(0xFFAEB6BF),
+    button: Color(0xFF229AF0),
+    listName: Color(0xFFE9EEF4),
+    listMessage: Color(0xFF7D8B99),
+    listSender: Color(0xFFE9EEF4),
+    listAttachment: Color(0xFF7D8E98),
+    pinnedIcon: Color(0xFF586D80),
+    muteIcon: Color(0xFF4E5F6A),
+    archive: Color(0xFF2E3E4B),
+    bubbleCheck: Color(0xFF87C7FF),
+    linkIn: Color(0xFF79C4FC),
+    linkOut: Color(0xFF9ACDFF),
   );
 
   @override
@@ -97,6 +140,14 @@ extension TgContext on BuildContext {
   TgColors get tg => Theme.of(this).extension<TgColors>()!;
 }
 
+/// Paints the system navigation bar in [color], so that it reads as part of the
+/// screen. Ignored where Android draws the app behind the bar (15 and later).
+SystemUiOverlayStyle navigationBarStyle(Color color, {required bool dark}) => SystemUiOverlayStyle(
+      systemNavigationBarColor: color,
+      systemNavigationBarDividerColor: color,
+      systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    );
+
 ThemeData tgTheme(Brightness brightness) {
   final c = brightness == Brightness.light ? TgColors.light : TgColors.dark;
   return ThemeData(
@@ -104,6 +155,12 @@ ThemeData tgTheme(Brightness brightness) {
     fontFamily: 'Roboto',
     fontFamilyFallback: const ['TgEmoji'],
     useMaterial3: true,
+    // Telegram sets text without Material's extra letter spacing.
+    typography: Typography.material2021(
+      englishLike: Typography.englishLike2021.apply(letterSpacingFactor: 0),
+      dense: Typography.dense2021.apply(letterSpacingFactor: 0),
+      tall: Typography.tall2021.apply(letterSpacingFactor: 0),
+    ),
     colorScheme: ColorScheme.fromSeed(
       seedColor: c.accent,
       brightness: brightness,

@@ -87,7 +87,11 @@ Future<void> write(WidgetTester t, String s) async {
 }
 
 /// Writes as [who]: 'me' or a contact id.
-Future<void> side(WidgetTester t, String who) => tap(t, find.byKey(ValueKey('side-$who')));
+Future<void> side(WidgetTester t, String who) async {
+  await tap(t, find.byTooltip('More options'));
+  await tap(t, find.text('Write as…'));
+  await tap(t, find.byKey(ValueKey('as-$who')));
+}
 
 Future<void> attach(WidgetTester t, String entry, {String? tab}) async {
   await tap(t, find.byTooltip('Attach'));
@@ -297,7 +301,7 @@ void main() {
     expect((g.memberCount, g.asSenderId), (3, 'c2'));
     expect((g.last!.senderId, g.last!.senderName), ('c2', 'Ben Carter'));
     await tap(t, find.text('Climbers'));
-    expect(t.widget<SimBar>(find.byType(SimBar)).chat.asSenderId, 'c2');
+    expect(find.byType(SimBar), findsNothing);
     expect(text('ben here'), findsOneWidget);
   });
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'data/store.dart';
 import 'screens/auth/auth_flow.dart';
@@ -23,6 +24,11 @@ class TgApp extends StatelessWidget {
             theme: tgTheme(Brightness.light),
             darkTheme: tgTheme(Brightness.dark),
             themeMode: store.themeMode,
+            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value: navigationBarStyle(context.tg.background,
+                  dark: Theme.of(context).brightness == Brightness.dark),
+              child: child!,
+            ),
             home: store.signedIn ? const _Lockable(child: HomeScreen()) : const AuthFlow(),
           ),
         ),
